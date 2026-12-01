@@ -1,4 +1,4 @@
-"""Build script to create the clean RECALL 3.1.4 Windows distribution bundle and ZIP archive.
+"""Build script to create the clean RECALL 3.2.0 Windows distribution bundle and ZIP archive.
 
 Usage:
     python scripts/build_dist_bundle.py
@@ -15,7 +15,7 @@ from pathlib import Path
 def build_bundle() -> Path:
     repo_root = Path(__file__).resolve().parent.parent
     dist_dir = repo_root / "dist"
-    bundle_name = "recall-3.1.4-windows"
+    bundle_name = "recall-3.2.0-windows"
     bundle_dir = dist_dir / bundle_name
     zip_path = dist_dir / f"{bundle_name}.zip"
 
@@ -109,7 +109,7 @@ def build_bundle() -> Path:
             shutil.copy2(doc_src, docs_dest / doc)
 
     # 6. Dedicated Distribution README
-    bundle_readme = """# RECALL v3.1.4 — Windows Distribution Package
+    bundle_readme = """# RECALL v3.2.0-beta.1 — Windows Distribution Package
 
 Persistent memory engine for AI coding agents.
 
@@ -135,7 +135,7 @@ Open the extracted directory in Windows Explorer or Command Prompt:
 The setup script runs entirely in user space and will automatically:
 1. Detect Python 3.11 or 3.12 on system `PATH`.
 2. Create an isolated virtual environment in `.venv\\`.
-3. Install runtime dependencies (`fastapi`, `uvicorn`, `python-dotenv`, `mcp`, `chromadb`, `sentence-transformers`) with fallback linking.
+3. Install runtime dependencies (`fastapi`, `uvicorn`, `python-dotenv`, `mcp`, `chromadb`, `onnxruntime`, `tokenizers`) with fallback linking.
 4. Run an initial isolated smoke test in `%TEMP%` to verify database migrations and FastMCP tools without modifying your live user data.
 5. Auto-generate `mcp_config.local.json` in this directory with your machine's exact resolved paths.
 
@@ -151,7 +151,7 @@ RECALL supports two modes for running the dashboard and API:
 Double-click `start_api.bat` (or execute `.venv\\Scripts\\python.exe -m api.main`).
 - **Web Dashboard:** `http://localhost:8080/` (Pre-compiled production assets served directly from FastAPI — zero Node.js/npm required!)
 - **Interactive Swagger Documentation:** `http://localhost:8080/docs`
-- **Health Liveness Probe:** `http://localhost:8080/health` (or `http://localhost:8080/api/health`, reports `api_version: "1.1.0"`)
+- **Health Liveness Probe:** `http://localhost:8080/health` (or `http://localhost:8080/api/health`, reports `api_version: "1.2.0"`)
 - **Origin Portability:** Frontend uses same-origin relative API routing in production, supporting custom ports and reverse proxies seamlessly.
 
 #### Mode B: Frontend Development Mode (Optional / UI Development)
@@ -168,7 +168,7 @@ npm run dev
 - **Rebuild Assets:** Run `npm run build` in `frontend/` to update `frontend/dist/`.
 
 ### 2. Connect AI Coding Agents via MCP
-RECALL includes a built-in FastMCP stdio server exposing 9 canonical tools covering the 8 `/recall` operations.
+RECALL includes a built-in FastMCP stdio server exposing the locked 6-tool read/append-only agent contract (`recall_search`, `recall_get_context`, `recall_save_memory`, `recall_compact_memory`, `recall_create_custom_instruction`, `recall_save_project`).
 During setup, `mcp_config.local.json` was automatically generated with your exact machine paths.
 
 **Option A (Auto-Generated - Recommended):**
@@ -219,29 +219,27 @@ RECALL isolates all user data outside the application directory:
 - **Canonical Storage:** `%USERPROFILE%\\.recall\\recall.sqlite3` (SQLite schema version 2, WAL mode)
 - **Derived Semantic Index:** `%USERPROFILE%\\.recall\\recall.sqlite3.chromadb\\`
 - **Database Backups:** `%USERPROFILE%\\.recall\\backups\\`
-- **Model Weights Cache:** `%USERPROFILE%\\.cache\\huggingface\\hub\\`
+- **Model Weights Cache (ONNX Runtime):** `%USERPROFILE%\\.cache\\chroma\\onnx_models\\all-MiniLM-L6-v2\\`
+- **Optional PyTorch Fallback Cache (if enabled):** `%USERPROFILE%\\.cache\\huggingface\\hub\\`
 
 No code or user memories are transmitted to external cloud services unless explicitly configured.
 
 ---
 
-## 🌐 SentenceTransformer & Offline Behavior
+## 🌐 ONNX Runtime, Offline Behavior & Optional Fallback
 
-1. **First-Run Download:**
-   The default embedding model (`sentence-transformers/all-MiniLM-L6-v2`, ~90 MB) is downloaded
-   automatically on the first semantic search or warmup if internet access is available.
-2. **Subsequent Warm Runs:**
-   Once cached, RECALL uses cache-first loading (`local_files_only=True`) and never initiates
-   outbound network requests.
+1. **Default Provider (ONNX Runtime):**
+   RECALL uses ChromaDB's `all-MiniLM-L6-v2` ONNX model (`onnxruntime` + `tokenizers`) by default, eliminating PyTorch/Transformers dependencies while maintaining 384-d cosine vector parity with existing `v3.1.x` ChromaDB indices.
+2. **First-Run Download & Subsequent Warm Runs:**
+   The ONNX model (`~79.3 MB`) is downloaded once into `%USERPROFILE%\\.cache\\chroma\\onnx_models\\all-MiniLM-L6-v2\\` on first semantic search or warmup. All subsequent runs load directly from local disk with zero outbound network requests.
 3. **Air-Gapped / Offline Environments:**
    To deploy offline without internet access, copy the folder:
-   `%USERPROFILE%\\.cache\\huggingface\\hub\\models--sentence-transformers--all-MiniLM-L6-v2`
-   from an online machine to the target machine's `%USERPROFILE%\\.cache\\huggingface\\hub\\` directory.
-   RECALL will operate completely offline with zero network connectivity.
-4. **Behavior when Model is Unavailable:**
-   If offline and no model cache exists, RECALL returns an actionable error explaining that model
-   files were not found locally. Canonical SQLite memory creation, updates, and structured retrieval
-   continue to function without interruption.
+   `%USERPROFILE%\\.cache\\chroma\\onnx_models\\all-MiniLM-L6-v2`
+   from an online machine to the target machine's `%USERPROFILE%\\.cache\\chroma\\onnx_models\\` directory.
+4. **Optional SentenceTransformers Fallback:**
+   For custom Hugging Face embedding models, install the optional extra (`pip install -e ".[semantic-torch]"`) and set `RECALL_EMBEDDING_PROVIDER=sentence-transformers` and `RECALL_EMBEDDING_MODEL=<model>` in `.env`.
+5. **Behavior when Model is Unavailable:**
+   If offline and no model cache exists, RECALL returns an actionable error explaining that model files were not found locally. Canonical SQLite memory creation, updates, and structured retrieval continue to function without interruption.
 
 ---
 
@@ -260,7 +258,7 @@ No code or user memories are transmitted to external cloud services unless expli
 ---
 
 ## License & Version
-- Application Version: `3.1.4`
+- Application Version: `3.2.0-beta.1`
 - HTTP API Version: `1.2.0`
 - License: MIT
 """

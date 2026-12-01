@@ -1,6 +1,6 @@
-"""Packaged-runtime acceptance test for RECALL 3.1.4 bundle.
+"""Packaged-runtime acceptance test for RECALL 3.2.0 bundle.
 
-Tests the source bundle at dist/recall-3.1.4-windows against an isolated
+Tests the source bundle at dist/recall-3.2.0-windows against an isolated
 temp DB (never touches the user's ~/.recall canonical database).
 
 Checks:
@@ -15,7 +15,7 @@ Checks:
   9. GET /api/context assembles context including the memory
   10. MCP doctor --doctor resolves canonical paths correctly
   11. API server restart: memory persists across restart
-  12. pyproject.toml version matches 3.1.4
+  12. pyproject.toml version matches 3.2.0
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ import shutil
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-BUNDLE_DIR = REPO_ROOT / "dist" / "recall-3.1.4-windows"
+BUNDLE_DIR = REPO_ROOT / "dist" / "recall-3.2.0-windows"
 VENV_PYTHON = REPO_ROOT / ".venv" / "Scripts" / "python.exe"
 API_PORT = 18099  # isolated port to avoid collisions
 API_BASE = f"http://127.0.0.1:{API_PORT}"
@@ -113,10 +113,10 @@ def run_acceptance(tmp_dir: Path) -> bool:
     print("\n[CHECK 12] Version metadata")
     toml_path = BUNDLE_DIR / "pyproject.toml"
     toml_content = toml_path.read_text(encoding="utf-8")
-    version_ok = 'version = "3.1.4"' in toml_content
-    check("pyproject.toml version = 3.1.4", version_ok, "")
+    version_ok = 'version = "3.2.0"' in toml_content
+    check("pyproject.toml version = 3.2.0", version_ok, "")
     readme_content = (BUNDLE_DIR / "README.md").read_text(encoding="utf-8")
-    check("README.md mentions v3.1.4", "3.1.4" in readme_content, "")
+    check("README.md mentions v3.2.0", "3.2.0" in readme_content, "")
     check("README.md mentions api 1.2.0", "1.2.0" in readme_content, "")
 
     # --- CHECK 10: MCP --doctor (uses repo sources, isolated DB) ---
@@ -262,7 +262,7 @@ def run_acceptance(tmp_dir: Path) -> bool:
 
 
 def main():
-    print(f"RECALL 3.1.4 Packaged-Runtime Acceptance Test")
+    print(f"RECALL 3.2.0 Packaged-Runtime Acceptance Test")
     print(f"Bundle: {BUNDLE_DIR}")
     print(f"Python: {VENV_PYTHON}")
     print(f"API port: {API_PORT}")

@@ -1,4 +1,4 @@
-# RECALL v2.1.1 Runtime Dependencies
+# RECALL v3.2.0 Runtime Dependencies
 # Install via: pip install -r requirements.txt
 # Or via PEP 621: pip install -e ".[mcp,semantic]"
 
@@ -10,6 +10,5 @@ python-dotenv>=1.0.0
 # Model Context Protocol (FastMCP)
 mcp>=1.28,<2
 
-# Semantic Retrieval & Vector Indexing
+# Semantic Retrieval & Vector Indexing (uses ChromaDB's bundled ONNX Runtime MiniLM-L6-v2)
 chromadb>=1.0,<2
-sentence-transformers>=3.0,<6

@@ -26,6 +26,12 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
 
     COLLECTION_NAME = "memories"
     IDENTITY_KEYS = ("recall_embedding_provider", "recall_embedding_model")
+    COMPATIBLE_MINILM_IDENTITIES = frozenset({
+        ("sentence-transformers", "sentence-transformers/all-MiniLM-L6-v2"),
+        ("sentence-transformers", "all-MiniLM-L6-v2"),
+        ("onnxruntime", "all-MiniLM-L6-v2"),
+        ("onnxruntime", "sentence-transformers/all-MiniLM-L6-v2"),
+    })
 
     def __init__(
         self,
@@ -99,11 +105,27 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
                         )
                     actual_metadata = self._memory_collection.metadata or {}
                     expected_metadata = self._expected_metadata()
-                    mismatches = {
-                        key: (actual_metadata.get(key), expected_metadata[key])
-                        for key in self.IDENTITY_KEYS
-                        if actual_metadata.get(key) != expected_metadata[key]
-                    }
+                    actual_pair = (
+                        actual_metadata.get("recall_embedding_provider"),
+                        actual_metadata.get("recall_embedding_model"),
+                    )
+                    expected_pair = (
+                        expected_metadata["recall_embedding_provider"],
+                        expected_metadata["recall_embedding_model"],
+                    )
+                    both_compatible_minilm = (
+                        actual_pair in self.COMPATIBLE_MINILM_IDENTITIES
+                        and expected_pair in self.COMPATIBLE_MINILM_IDENTITIES
+                    )
+                    mismatches = (
+                        {}
+                        if both_compatible_minilm
+                        else {
+                            key: (actual_metadata.get(key), expected_metadata[key])
+                            for key in self.IDENTITY_KEYS
+                            if actual_metadata.get(key) != expected_metadata[key]
+                        }
+                    )
                     if actual_metadata.get("hnsw:space") != "cosine":
                         mismatches["hnsw:space"] = (
                             actual_metadata.get("hnsw:space"),

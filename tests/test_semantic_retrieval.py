@@ -22,7 +22,9 @@ from database.config import DatabaseConfig
 from intelligence.embeddings import (
     ChromaSentenceTransformerEmbeddingFunction,
     EmbeddingConfig,
+    OnnxEmbeddingService,
     SentenceTransformerEmbeddingService,
+    create_embedding_service,
 )
 from intelligence.retrieval import DefaultRetrievalService, EmbeddingService
 from recall_mcp.server import create_server
@@ -385,15 +387,14 @@ def test_real_sentence_transformers_chroma_core_and_mcp_round_trip(
 ):
     import chromadb
 
-    monkeypatch.setenv("RECALL_EMBEDDING_PROVIDER", "sentence-transformers")
-    monkeypatch.setenv(
-        "RECALL_EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
-    )
+    monkeypatch.setenv("RECALL_EMBEDDING_PROVIDER", "onnxruntime")
+    monkeypatch.setenv("RECALL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
     monkeypatch.setenv("RECALL_EMBEDDING_DEVICE", "cpu")
     config = EmbeddingConfig.from_env()
     assert config == EmbeddingConfig()
-    embedding_service = SentenceTransformerEmbeddingService(config)
-    assert embedding_service._model is None
+    embedding_service = create_embedding_service(config)
+    assert isinstance(embedding_service, OnnxEmbeddingService)
+    assert embedding_service._session is None
 
     vectors = embedding_service.generate_embeddings(
         [
@@ -872,5 +873,53 @@ def test_sentence_transformer_cache_miss_offline_fallback_preserves_error(monkey
     assert "test/offline-model" in result.error
     assert "couldn't connect to 'https://huggingface.co'" in result.error
     assert "local model cache/network access" in result.error
+
+
+def test_onnx_embedding_service_rejects_unsupported_model():
+    service = OnnxEmbeddingService(
+        EmbeddingConfig(provider="onnxruntime", model="custom/unsupported-model")
+    )
+    res = service.generate_embedding("hello world")
+    assert not res.success
+    assert "Unsupported ONNX embedding model" in (res.error or "")
+
+
+def test_onnx_and_sentence_transformers_minilm_collection_compatibility(tmp_path):
+    """Existing sentence-transformers all-MiniLM-L6-v2 collections stay valid under onnxruntime."""
+    import chromadb
+    from database.repositories.semantic_index_repo import SQLiteSemanticIndexRepository
+
+    st_config = EmbeddingConfig(
+        provider="sentence-transformers",
+        model="sentence-transformers/all-MiniLM-L6-v2",
+    )
+    st_ef = ChromaSentenceTransformerEmbeddingFunction(FakeEmbeddingService(), st_config)
+    chroma_dir = tmp_path / "minilm_compat_chroma"
+    client = chromadb.PersistentClient(path=str(chroma_dir))
+    client.create_collection(
+        name="memories",
+        metadata={
+            "hnsw:space": "cosine",
+            "recall_embedding_provider": st_config.provider,
+            "recall_embedding_model": st_config.model,
+        },
+        embedding_function=st_ef,
+    )
+    client.close()
+
+    config = EmbeddingConfig(provider="onnxruntime", model="all-MiniLM-L6-v2")
+    ef = ChromaSentenceTransformerEmbeddingFunction(FakeEmbeddingService(), config)
+    repo = SQLiteSemanticIndexRepository(
+        conn=SimpleNamespace(),
+        persist_directory=chroma_dir,
+        embedding_function=ef,
+        embedding_provider=config.provider,
+        embedding_model=config.model,
+    )
+    health = repo.health_check()
+    repo.close()
+    assert health.success
+    assert health.value["status"] == "healthy"
+
 
 

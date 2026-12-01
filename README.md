@@ -4,7 +4,7 @@
 
 # RECALL — Persistent Memory Engine for AI Coding Agents
 
-[![Application Version](https://img.shields.io/badge/version-3.1.4-blue.svg)](docs/RELEASE_PLAN.md)
+[![Application Version](https://img.shields.io/badge/version-3.2.0--beta.1-blue.svg)](docs/RELEASE_PLAN.md)
 [![HTTP API Version](https://img.shields.io/badge/api-1.2.0-green.svg)](docs/modules/API.md)
 [![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -106,7 +106,7 @@ RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. In 
 The easiest way to run RECALL on Windows without cloning Git or managing development dependencies is via the pre-packaged distribution bundle.
 
 ### Step 1: Download & Extract the Bundle
-1. Obtain the distribution archive: `recall-3.1.4-windows.zip`.
+1. Obtain the distribution archive: `recall-3.2.0-windows.zip`.
 2. Extract the ZIP to your chosen folder (e.g. `C:\Users\<username>\RECALL` or `D:\tools\RECALL`).
    *Standard user permissions are sufficient; do not run as Administrator. Avoid folder paths with non-ASCII symbols.*
 
@@ -279,8 +279,8 @@ RECALL comes with sensible defaults and requires zero initial configuration. Cus
 | `RECALL_CHROMA_PATH` | *Unset* (`<sqlite_path>.chromadb`) | Optional | Overrides derived ChromaDB vector index directory. |
 | `RECALL_MCP_MODE` | `standard` | Optional | Restricts MCP surface (`standard` or `read-only`). |
 | `RECALL_ALLOWED_PROJECT_IDS` | *Unset* | Optional | Comma-separated project UUID allowlist for strict MCP isolation. |
-| `RECALL_EMBEDDING_PROVIDER`| `sentence-transformers` | Optional | Provider for local embeddings (`sentence-transformers`). |
-| `RECALL_EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Optional | Hugging Face model identifier for vector search. |
+| `RECALL_EMBEDDING_PROVIDER`| `onnxruntime` | Optional | Provider for local embeddings (`onnxruntime` default, or `sentence-transformers`). |
+| `RECALL_EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Optional | Model identifier for vector search (`all-MiniLM-L6-v2`). |
 | `RECALL_EMBEDDING_DEVICE`| `cpu` | Optional | Execution device (`cpu` or `cuda`). |
 | `RECALL_LOCAL_LLM_MODEL` | `qwen2.5:3b` | Optional | Local Ollama model name for conflict arbitration. |
 | `RECALL_LOCAL_LLM_BASE_URL`| `http://localhost:11434` | Optional | Base URL for Ollama local conflict arbitrator. |
@@ -413,7 +413,7 @@ python scripts/build_dist_bundle.py
 
 ## 📄 Version & License
 
-- **Application Release:** `v3.1.4` (ChromaDB lifecycle/restart recovery, SPA reload routing fix, capture concurrency hardening, legacy UI removal + anti-cache HTML serving, and minimal high-contrast UI)
+- **Application Release:** `v3.2.0-beta.1` (Pre-release — Lightweight ONNX Runtime embedding backend removing PyTorch/Transformers bloat while preserving 384-d MiniLM-L6-v2 parity)
 - **HTTP REST API:** `v1.2.0`
 - **Database Schema Version:** `2`
 - **License:** MIT License (see [LICENSE](LICENSE))

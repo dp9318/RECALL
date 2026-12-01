@@ -1,9 +1,9 @@
-# RECALL v3.1.4 - Windows PowerShell Setup & Verification Script
+# RECALL v3.2.0-beta.1 - Windows PowerShell Setup & Verification Script
 $ErrorActionPreference = "Stop"
 if ($PSScriptRoot) { Set-Location $PSScriptRoot }
 
 Write-Host "=====================================================================" -ForegroundColor Cyan
-Write-Host " RECALL v3.1.4 - Windows Installation & Environment Setup" -ForegroundColor Cyan
+Write-Host " RECALL v3.2.0-beta.1 - Windows Installation & Environment Setup" -ForegroundColor Cyan
 Write-Host "=====================================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -31,7 +31,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 Write-Host "[INFO] Upgrading pip..." -ForegroundColor Cyan
 & .venv\Scripts\python.exe -m pip install --upgrade pip --quiet
 
-Write-Host "[INFO] Installing RECALL dependencies (FastAPI, MCP, ChromaDB, SentenceTransformers)..." -ForegroundColor Cyan
+Write-Host "[INFO] Installing RECALL dependencies (FastAPI, MCP, ChromaDB, ONNX Runtime)..." -ForegroundColor Cyan
 $installSuccess = $false
 try {
     & .venv\Scripts\python.exe -m pip install -e ".[mcp,semantic]"

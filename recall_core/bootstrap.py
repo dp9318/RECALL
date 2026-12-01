@@ -28,7 +28,7 @@ from intelligence.conflict_adapters import (
 from intelligence.embeddings import (
     ChromaSentenceTransformerEmbeddingFunction,
     EmbeddingConfig,
-    SentenceTransformerEmbeddingService,
+    create_embedding_service,
 )
 from intelligence.retrieval import DefaultRetrievalService, EmbeddingService
 
@@ -116,7 +116,7 @@ def create_memory_manager(
         config = DatabaseConfig.from_path(resolved.sqlite_path)
 
     embedding_config = embedding_config or EmbeddingConfig.from_env()
-    embedding_service = embedding_service or SentenceTransformerEmbeddingService(
+    embedding_service = embedding_service or create_embedding_service(
         embedding_config
     )
     embedding_function = ChromaSentenceTransformerEmbeddingFunction(

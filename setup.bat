@@ -17,7 +17,7 @@ goto parse_args
 :done_args
 
 echo =====================================================================
-echo  RECALL v3.1.4 - Windows Installation ^& Environment Setup
+echo  RECALL v3.2.0-beta.1 - Windows Installation ^& Environment Setup
 echo =====================================================================
 echo.
 
@@ -53,7 +53,7 @@ if not exist ".venv\Scripts\python.exe" (
 echo [INFO] Upgrading pip...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
 
-echo [INFO] Installing RECALL dependencies (FastAPI, MCP, ChromaDB, SentenceTransformers)...
+echo [INFO] Installing RECALL dependencies (FastAPI, MCP, ChromaDB, ONNX Runtime)...
 ".venv\Scripts\python.exe" -m pip install -e ".[mcp,semantic]"
 if %ERRORLEVEL% neq 0 (
     echo [WARNING] Editable install with extras failed; installing via requirements.txt...

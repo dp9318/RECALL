@@ -10,20 +10,23 @@ from typing import Any
 from contracts.base import Result
 from intelligence.retrieval import EmbeddingService
 
+SUPPORTED_EMBEDDING_PROVIDERS = ("onnxruntime", "sentence-transformers")
+_SUPPORTED_ONNX_MODELS = {"all-MiniLM-L6-v2", "sentence-transformers/all-MiniLM-L6-v2"}
+
 
 @dataclass(frozen=True)
 class EmbeddingConfig:
-    """Configuration for the local Sentence Transformers provider."""
+    """Configuration for the local embedding provider."""
 
-    provider: str = "sentence-transformers"
-    model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    provider: str = "onnxruntime"
+    model: str = "all-MiniLM-L6-v2"
     device: str = "cpu"
 
     def __post_init__(self) -> None:
-        if self.provider != "sentence-transformers":
+        if self.provider not in SUPPORTED_EMBEDDING_PROVIDERS:
             raise ValueError(
                 "Unsupported RECALL_EMBEDDING_PROVIDER "
-                f"{self.provider!r}; supported value: 'sentence-transformers'"
+                f"{self.provider!r}; supported values: {SUPPORTED_EMBEDDING_PROVIDERS}"
             )
         if not self.model.strip():
             raise ValueError("RECALL_EMBEDDING_MODEL must not be empty")
@@ -33,16 +36,160 @@ class EmbeddingConfig:
     @classmethod
     def from_env(cls) -> EmbeddingConfig:
         """Read the documented local embedding configuration."""
+        provider = os.environ.get("RECALL_EMBEDDING_PROVIDER", "onnxruntime").strip() or "onnxruntime"
+        default_model = (
+            "sentence-transformers/all-MiniLM-L6-v2"
+            if provider == "sentence-transformers"
+            else "all-MiniLM-L6-v2"
+        )
         return cls(
-            provider=os.environ.get(
-                "RECALL_EMBEDDING_PROVIDER", "sentence-transformers"
-            ),
-            model=os.environ.get(
-                "RECALL_EMBEDDING_MODEL",
-                "sentence-transformers/all-MiniLM-L6-v2",
-            ),
+            provider=provider,
+            model=os.environ.get("RECALL_EMBEDDING_MODEL", default_model),
             device=os.environ.get("RECALL_EMBEDDING_DEVICE", "cpu"),
         )
+
+
+class OnnxEmbeddingService(EmbeddingService):
+    """Lightweight ONNX Runtime implementation of EmbeddingService (all-MiniLM-L6-v2)."""
+
+    _REQUIRED_ONNX_FILES = (
+        "config.json",
+        "model.onnx",
+        "special_tokens_map.json",
+        "tokenizer_config.json",
+        "tokenizer.json",
+        "vocab.txt",
+    )
+
+    def __init__(self, config: EmbeddingConfig) -> None:
+        self.config = config
+        self._session: Any = None
+        self._tokenizer: Any = None
+        self._load_error: str | None = None
+        self._load_lock = Lock()
+
+    def generate_embedding(self, text: str) -> Result[list[float]]:
+        result = self.generate_embeddings([text])
+        if not result.success:
+            return Result.err(result.error or "Embedding generation failed")
+        return Result.ok((result.value or [[]])[0])
+
+    def generate_embeddings(
+        self, texts: list[str], *, batch_size: int = 32
+    ) -> Result[list[list[float]]]:
+        if not texts:
+            return Result.ok([])
+
+        model_result = self._get_model()
+        if not model_result.success:
+            return Result.err(model_result.error or "ONNX embedding model unavailable")
+        session, tokenizer = model_result.value
+        try:
+            import numpy as np
+
+            all_vectors: list[list[float]] = []
+            for start in range(0, len(texts), batch_size):
+                batch = texts[start : start + batch_size]
+                encoded = tokenizer.encode_batch(batch)
+                input_ids = np.array([e.ids for e in encoded], dtype=np.int64)
+                attention_mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+                token_type_ids = np.zeros_like(input_ids, dtype=np.int64)
+
+                last_hidden_state = session.run(
+                    None,
+                    {
+                        "input_ids": input_ids,
+                        "attention_mask": attention_mask,
+                        "token_type_ids": token_type_ids,
+                    },
+                )[0]
+
+                mask_expanded = np.broadcast_to(
+                    np.expand_dims(attention_mask, -1), last_hidden_state.shape
+                )
+                pooled = np.sum(last_hidden_state * mask_expanded, axis=1) / np.clip(
+                    mask_expanded.sum(axis=1), a_min=1e-9, a_max=None
+                )
+                norms = np.linalg.norm(pooled, axis=1, keepdims=True)
+                norms = np.where(norms == 0, 1e-12, norms)
+                normalized = (pooled / norms).astype(np.float32)
+                all_vectors.extend(normalized.tolist())
+            return Result.ok(all_vectors)
+        except Exception as exc:
+            return Result.err(
+                f"ONNX embedding failed for model {self.config.model!r}: {exc}"
+            )
+
+    def _get_model(self) -> Result[tuple[Any, Any]]:
+        if self._session is not None and self._tokenizer is not None:
+            return Result.ok((self._session, self._tokenizer))
+        if self._load_error is not None:
+            return Result.err(self._load_error)
+
+        with self._load_lock:
+            if self._session is not None and self._tokenizer is not None:
+                return Result.ok((self._session, self._tokenizer))
+            if self._load_error is not None:
+                return Result.err(self._load_error)
+
+            if self.config.model not in _SUPPORTED_ONNX_MODELS:
+                self._load_error = (
+                    f"Unsupported ONNX embedding model {self.config.model!r}. "
+                    f"Supported ONNX models: {sorted(_SUPPORTED_ONNX_MODELS)}. "
+                    "Set RECALL_EMBEDDING_PROVIDER=sentence-transformers for custom Hugging Face models."
+                )
+                return Result.err(self._load_error)
+
+            try:
+                from pathlib import Path
+                import onnxruntime as ort
+                from tokenizers import Tokenizer
+                from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+
+                model_dir = (
+                    Path(ONNXMiniLM_L6_V2.DOWNLOAD_PATH)
+                    / ONNXMiniLM_L6_V2.EXTRACTED_FOLDER_NAME
+                )
+                if not all((model_dir / fname).is_file() for fname in self._REQUIRED_ONNX_FILES):
+                    ONNXMiniLM_L6_V2()._download_model_if_not_exists()
+
+                tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
+                tokenizer.enable_truncation(max_length=256)
+                tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+
+                so = ort.SessionOptions()
+                so.log_severity_level = 3
+                so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                so.intra_op_num_threads = min(4, os.cpu_count() or 4)
+                so.inter_op_num_threads = 1
+
+                providers = (
+                    ["CPUExecutionProvider"]
+                    if self.config.device.lower() == "cpu"
+                    else ort.get_available_providers()
+                )
+                session = ort.InferenceSession(
+                    str(model_dir / "model.onnx"),
+                    providers=providers,
+                    sess_options=so,
+                )
+                self._tokenizer = tokenizer
+                self._session = session
+                return Result.ok((self._session, self._tokenizer))
+            except Exception as exc:
+                self._load_error = (
+                    f"Could not initialize ONNX Runtime embedding model "
+                    f"{self.config.model!r}: {exc}. "
+                    "Install RECALL's semantic extra with `python -m pip install -e '.[semantic]'`."
+                )
+                return Result.err(self._load_error)
+
+    def warmup(self) -> Result[bool]:
+        """Download/load ONNX model weights and execute a 1-token dummy forward pass."""
+        res = self.generate_embeddings(["warmup"])
+        if not res.success:
+            return Result.err(res.error or "ONNX embedding warmup failed")
+        return Result.ok(True)
 
 
 class SentenceTransformerEmbeddingService(EmbeddingService):
@@ -113,17 +260,12 @@ class SentenceTransformerEmbeddingService(EmbeddingService):
                     pass
 
                 try:
-                    # Attempt to load directly from local cache first to avoid
-                    # synchronous HTTP network requests to Hugging Face Hub.
                     self._model = SentenceTransformer(
                         self.config.model,
                         device=self.config.device,
                         local_files_only=True,
                     )
                 except cache_errors:
-                    # Fall back to standard initialization if local cache is not present
-                    # or corrupted (allows downloading model files on first run or repairing
-                    # cache when network is available).
                     self._model = SentenceTransformer(
                         self.config.model,
                         device=self.config.device,
@@ -134,7 +276,7 @@ class SentenceTransformerEmbeddingService(EmbeddingService):
                     f"Could not load Sentence Transformers model "
                     f"{self.config.model!r} on {self.config.device}: {exc}. "
                     "Install RECALL's semantic extra with "
-                    "`python -m pip install -e '.[semantic]'`, then verify "
+                    "`python -m pip install -e '.[semantic-torch]'`, then verify "
                     "the model name and local model cache/network access."
                 )
                 return Result.err(self._load_error)
@@ -149,6 +291,13 @@ class SentenceTransformerEmbeddingService(EmbeddingService):
             return Result.ok(True)
         except Exception as exc:
             return Result.err(f"Embedding warmup forward pass failed: {exc}")
+
+
+def create_embedding_service(config: EmbeddingConfig) -> EmbeddingService:
+    """Create the configured local EmbeddingService instance."""
+    if config.provider == "onnxruntime":
+        return OnnxEmbeddingService(config)
+    return SentenceTransformerEmbeddingService(config)
 
 
 class ChromaSentenceTransformerEmbeddingFunction:
@@ -205,6 +354,9 @@ class ChromaSentenceTransformerEmbeddingFunction:
             device=config["device"],
         )
         return ChromaSentenceTransformerEmbeddingFunction(
-            SentenceTransformerEmbeddingService(embedding_config),
+            create_embedding_service(embedding_config),
             embedding_config,
         )
+
+
+ChromaEmbeddingFunction = ChromaSentenceTransformerEmbeddingFunction

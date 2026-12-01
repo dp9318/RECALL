@@ -7,8 +7,8 @@
 - HTTP/JSON API for the dashboard; FastAPI is the preferred implementation
 - SQLite for canonical persistence
 - ChromaDB for derived semantic retrieval
-- Sentence Transformers with `sentence-transformers/all-MiniLM-L6-v2` as the
-  default local embedding provider/model (CPU by default)
+- ONNX Runtime (`onnxruntime` via ChromaDB's `ONNXMiniLM_L6_V2`) with `all-MiniLM-L6-v2` as the
+  default lightweight local embedding provider/model (CPU by default; optional `sentence-transformers` via `[semantic-torch]`)
 - local 1B–3B LLM runtime behind a narrow resolver adapter (Ollama by default; runtime/model configurable)
 - optional native API adapters for OpenAI, Anthropic, and Google Gemini, used only on local context-window overflow when explicitly configured
 
