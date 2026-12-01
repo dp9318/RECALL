@@ -54,7 +54,7 @@ export function MemoryDetailPage() {
   
   if (loading) {
     return (
-      <div className="max-w-3xl mx-auto space-y-6 animate-pulse">
+      <div className="max-w-3xl mx-auto space-y-6">
         <Card><CardContent className="pt-6"><div className="h-8 bg-surface-hover rounded w-1/3 mb-2" /><div className="h-4 bg-surface-hover rounded w-1/4" /></CardContent></Card>
         <Card><CardContent className="pt-6"><div className="h-32 bg-surface-hover rounded" /></CardContent></Card>
         <Card><CardContent className="pt-6"><div className="h-4 bg-surface-hover rounded w-1/2 mb-2" /><div className="h-4 bg-surface-hover rounded w-1/3" /></CardContent></Card>
@@ -114,7 +114,7 @@ export function MemoryDetailPage() {
       </div>
 
       {deleteError && (
-        <div className="p-4 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 rounded-lg text-sm">
+        <div className="p-4 bg-zinc-900 border border-red-700 text-red-300 rounded-lg text-sm">
           {deleteError}
         </div>
       )}

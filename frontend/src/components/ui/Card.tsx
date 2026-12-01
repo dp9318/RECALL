@@ -6,7 +6,7 @@ export const Card = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivEleme
       <div
         ref={ref}
         className={`
-          bg-surface rounded-xl border border-border shadow-sm
+          bg-surface rounded-lg border border-border
           ${className}
         `}
         {...props}
@@ -101,7 +101,7 @@ export const CardFooter = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDi
       <div
         ref={ref}
         className={`
-          px-6 py-4 border-t border-border bg-surface-hover/30 rounded-b-xl
+          px-6 py-4 border-t border-border bg-surface-hover rounded-b-lg
           ${className}
         `}
         {...props}

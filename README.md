@@ -4,7 +4,7 @@
 
 # RECALL — Persistent Memory Engine for AI Coding Agents
 
-[![Application Version](https://img.shields.io/badge/version-3.1.0-blue.svg)](docs/RELEASE_PLAN.md)
+[![Application Version](https://img.shields.io/badge/version-3.1.4-blue.svg)](docs/RELEASE_PLAN.md)
 [![HTTP API Version](https://img.shields.io/badge/api-1.2.0-green.svg)](docs/modules/API.md)
 [![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -80,14 +80,10 @@ Unresolved / abstain
 
 ## 🖥️ Web Dashboard Preview
 
-RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. The dashboard allows developers to explore memories, manage custom instructions, audit conflict resolutions, inspect system health, and toggle between Light and Dark themes.
+RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. In `v3.1.4`, the dashboard uses a lightweight, minimal, high-contrast single-theme design (with zero glassmorphism, legacy dark-theme loaders, or heavy polling) so developers can explore memories, manage custom instructions, audit conflict resolutions, and inspect system health while preserving CPU/RAM for local LLM processing.
 
 <p align="center">
-  <img src="readme_src/ui_dark.png" alt="RECALL Web Dashboard Dark Preview" width="100%" />
-</p>
-
-<p align="center">
-  <img src="readme_src/ui_light.png" alt="RECALL Web Dashboard Light Preview" width="100%" />
+  <img src="readme_src/ui_light.png" alt="RECALL Web Dashboard Preview" width="100%" />
 </p>
 
 ---
@@ -110,7 +106,7 @@ RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. The
 The easiest way to run RECALL on Windows without cloning Git or managing development dependencies is via the pre-packaged distribution bundle.
 
 ### Step 1: Download & Extract the Bundle
-1. Obtain the distribution archive: `recall-3.1.0-windows.zip`.
+1. Obtain the distribution archive: `recall-3.1.4-windows.zip`.
 2. Extract the ZIP to your chosen folder (e.g. `C:\Users\<username>\RECALL` or `D:\tools\RECALL`).
    *Standard user permissions are sufficient; do not run as Administrator. Avoid folder paths with non-ASCII symbols.*
 
@@ -170,19 +166,16 @@ For frontend source development with Hot Module Replacement (HMR):
   This updates `frontend/dist/` which is automatically served by `start_api.bat`.
 
 ### 2. Connect Your AI Coding Agent via MCP
-RECALL includes a high-performance FastMCP stdio server exposing 9 canonical tools covering the 8 `/recall` operations:
+RECALL includes a high-performance FastMCP stdio server exposing the locked 6-tool read/append-only agent contract (full update/delete CRUD remains restricted to human users via the Web Dashboard and REST API):
 
 | MCP Tool | Purpose |
 | :--- | :--- |
-| `recall_search` | Search memories across projects with hybrid keyword or semantic matching |
-| `recall_get_context` | Assemble active project memories and matching custom instructions |
-| `recall_save_memory` | Save a new memory record into canonical SQLite storage |
-| `recall_update_context` | Persist an explicit context update taking high precedence |
-| `recall_compact` | Summarize older memories above the active cap while preserving lineage |
-| `recall_list_custom_instructions` | List custom instructions filtered by scope, project, or status |
-| `recall_create_custom_instruction` | Create user instructions (global or project-scoped) |
-| `recall_update_custom_instruction` | Update instruction content or toggle active status |
-| `recall_delete_custom_instruction` | Deactivate / soft-delete a custom instruction |
+| `recall_search` | Search memories within a project scope with hybrid keyword + semantic matching |
+| `recall_get_context` | Assemble active project memories, custom instructions, and conflict resolutions |
+| `recall_save_memory` | Save a new verified memory record into canonical SQLite storage (`agent_saved`) |
+| `recall_compact_memory` | Consolidate older memories while preserving full DAG lineage |
+| `recall_create_custom_instruction` | Create user-authored custom instructions (project or global scope) |
+| `recall_save_project` | Safely create or retrieve a canonical project scope |
 
 **Automatic Configuration (Recommended):**  
 During setup, `setup.bat` automatically created `mcp_config.local.json` in the extracted folder with your exact paths. Open that file and copy the ready-to-use JSON block directly into your editor's settings:
@@ -279,10 +272,13 @@ RECALL comes with sensible defaults and requires zero initial configuration. Cus
 | Variable | Default Value | Category | Purpose |
 | :--- | :---: | :---: | :--- |
 | `RECALL_MCP_WARMUP` | `true` | **Recommended** | When `true`, warms up embedding models on startup, dropping first-query latency from 4.2s to 45ms. Set to `false` for instant process start. |
-| `RECALL_API_HOST` | `0.0.0.0` | Optional | Host address for the HTTP REST API server. |
+| `RECALL_API_HOST` | `127.0.0.1` | Optional | Loopback host address for the HTTP REST API server. |
 | `RECALL_API_PORT` | `8080` | Optional | TCP port for the HTTP REST API server. |
 | `RECALL_CORS_ORIGINS` | `http://localhost:5173,...` | Optional | Comma-separated list of allowed CORS browser origins. |
 | `RECALL_DB_PATH` | *Unset* (`~/.recall/recall.sqlite3`) | Optional | Overrides canonical SQLite database path. |
+| `RECALL_CHROMA_PATH` | *Unset* (`<sqlite_path>.chromadb`) | Optional | Overrides derived ChromaDB vector index directory. |
+| `RECALL_MCP_MODE` | `standard` | Optional | Restricts MCP surface (`standard` or `read-only`). |
+| `RECALL_ALLOWED_PROJECT_IDS` | *Unset* | Optional | Comma-separated project UUID allowlist for strict MCP isolation. |
 | `RECALL_EMBEDDING_PROVIDER`| `sentence-transformers` | Optional | Provider for local embeddings (`sentence-transformers`). |
 | `RECALL_EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Optional | Hugging Face model identifier for vector search. |
 | `RECALL_EMBEDDING_DEVICE`| `cpu` | Optional | Execution device (`cpu` or `cuda`). |
@@ -400,7 +396,7 @@ python -m venv .venv
 # 3. Install in editable mode with all extras
 pip install -e ".[mcp,semantic,test]"
 
-# 4. Run full test suite (377+ tests)
+# 4. Run full test suite (451+ tests)
 pytest -q
 
 # 5. Build frontend production assets
@@ -417,7 +413,7 @@ python scripts/build_dist_bundle.py
 
 ## 📄 Version & License
 
-- **Application Release:** `v3.1.0`
+- **Application Release:** `v3.1.4` (ChromaDB lifecycle/restart recovery, SPA reload routing fix, capture concurrency hardening, legacy UI removal + anti-cache HTML serving, and minimal high-contrast UI)
 - **HTTP REST API:** `v1.2.0`
 - **Database Schema Version:** `2`
 - **License:** MIT License (see [LICENSE](LICENSE))

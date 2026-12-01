@@ -17,7 +17,7 @@ goto parse_args
 :done_args
 
 echo =====================================================================
-echo  RECALL v3.1.0 - Windows Installation ^& Environment Setup
+echo  RECALL v3.1.4 - Windows Installation ^& Environment Setup
 echo =====================================================================
 echo.
 

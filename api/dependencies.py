@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Optional
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from recall_core.bootstrap import create_memory_manager
 from recall_core.memory_manager import MemoryManager
 
 logger = logging.getLogger(__name__)
+_manager_lock = threading.Lock()
 
 
 def _parse_uuid(value: str | None, field_name: str, *, allow_missing: bool = False) -> UUID | None:
@@ -40,12 +42,17 @@ def get_manager(request: Request) -> MemoryManager:
         manager = getattr(request.app.state, "memory_manager", None)
         if manager is not None:
             return manager
-        try:
-            manager = create_memory_manager()
-        except Exception as exc:  # pragma: no cover - depends on runtime environment
-            raise HTTPException(status_code=503, detail=f"RECALL core is unavailable: {exc}") from exc
-        request.app.state.memory_manager = manager
-        return manager
+        with _manager_lock:
+            manager = getattr(request.app.state, "memory_manager", None)
+            if manager is not None:
+                return manager
+            try:
+                manager = create_memory_manager()
+            except Exception as exc:  # pragma: no cover - depends on runtime environment
+                raise HTTPException(status_code=503, detail=f"RECALL core is unavailable: {exc}") from exc
+            request.app.state.memory_manager = manager
+            request.app.state._owns_memory_manager = True
+            return manager
 
     # Fallback when called without request state
     try:

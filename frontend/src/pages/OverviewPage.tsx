@@ -6,13 +6,9 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 
-type BadgeColor = 'primary' | 'success' | 'info' | 'warning' | 'error';
-
 interface StatCard {
   label: string;
   value: number | string;
-  icon: string;
-  color: BadgeColor;
 }
 
 export function OverviewPage() {
@@ -50,17 +46,13 @@ export function OverviewPage() {
       <div className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4, 5, 6, 7, 8].map(i => (
-            <Card key={i} className="animate-pulse">
+            <Card key={i}>
               <CardContent className="p-5">
                 <div className="h-3.5 bg-surface-hover rounded w-1/2 mb-3" />
                 <div className="h-7 bg-surface-hover rounded w-1/3" />
               </CardContent>
             </Card>
           ))}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card className="animate-pulse"><CardContent className="pt-6"><div className="h-64 bg-surface-hover rounded" /></CardContent></Card>
-          <Card className="animate-pulse"><CardContent className="pt-6"><div className="h-64 bg-surface-hover rounded" /></CardContent></Card>
         </div>
       </div>
     );
@@ -79,54 +71,28 @@ export function OverviewPage() {
     );
   }
   
-  const unresolvedColor: BadgeColor = (stats?.unresolved_conflicts ?? 0) > 0 ? 'error' : 'success';
-  const indexColor: BadgeColor = stats?.semantic_index_status === 'healthy' ? 'success' : 'warning';
-  
   const statCards: StatCard[] = [
-    { label: 'Total Memories', value: stats?.total_memories ?? 0, icon: '🧠', color: 'primary' },
-    { label: 'Active Memories', value: stats?.active_memories ?? 0, icon: '✅', color: 'success' },
-    { label: 'Projects', value: stats?.total_projects ?? 0, icon: '📁', color: 'info' },
-    { label: 'Sessions', value: stats?.total_sessions ?? 0, icon: '💬', color: 'warning' },
-    { label: 'Custom Instructions', value: stats?.total_instructions ?? 0, icon: '📝', color: 'primary' },
-    { label: 'Active Instructions', value: stats?.active_instructions ?? 0, icon: '⚡', color: 'success' },
-    { label: 'Unresolved Conflicts', value: stats?.unresolved_conflicts ?? 0, icon: '⚠️', color: unresolvedColor },
-    { label: 'Semantic Index', value: stats?.semantic_index_status ?? 'unknown', icon: '🔍', color: indexColor },
+    { label: 'Total Memories', value: stats?.total_memories ?? 0 },
+    { label: 'Active Memories', value: stats?.active_memories ?? 0 },
+    { label: 'Projects', value: stats?.total_projects ?? 0 },
+    { label: 'Sessions', value: stats?.total_sessions ?? 0 },
+    { label: 'Custom Instructions', value: stats?.total_instructions ?? 0 },
+    { label: 'Active Instructions', value: stats?.active_instructions ?? 0 },
+    { label: 'Unresolved Conflicts', value: stats?.unresolved_conflicts ?? 0 },
+    { label: 'Semantic Index', value: stats?.semantic_index_status ?? 'unknown' },
   ];
   
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary tracking-tight">Overview</h1>
-          <p className="text-text-secondary mt-1">System-wide memory statistics and recent activity</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/memories">View All Memories</Link>
-          </Button>
-          <Button variant="primary" size="sm" asChild>
-            <Link to="/chat">Ask RECALL</Link>
-          </Button>
-        </div>
-      </div>
-      
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((stat) => (
-          <Card key={stat.label} className="hover:border-primary/40 transition-colors">
+          <Card key={stat.label}>
             <CardContent className="p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-text-secondary uppercase tracking-wider truncate">{stat.label}</p>
-                  <p className="text-2xl lg:text-3xl font-bold text-text-primary mt-1.5 tracking-tight">
-                    {typeof stat.value === 'number' ? stat.value.toLocaleString() : stat.value}
-                  </p>
-                </div>
-                <span className="w-10 h-10 rounded-lg flex items-center justify-center text-lg bg-surface-hover/80 border border-border/50 flex-shrink-0" aria-hidden="true">
-                  {stat.icon}
-                </span>
-              </div>
+              <p className="text-xs font-semibold text-text-secondary uppercase tracking-wider truncate">{stat.label}</p>
+              <p className="text-2xl lg:text-3xl font-bold text-text-primary mt-1.5 tracking-tight">
+                {typeof stat.value === 'number' ? stat.value.toLocaleString() : stat.value}
+              </p>
             </CardContent>
           </Card>
         ))}
@@ -239,32 +205,19 @@ export function OverviewPage() {
           <CardTitle>System Status</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-lg border border-border bg-surface-hover/30">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-4 rounded-lg border border-border bg-surface-hover">
               <p className="text-xs font-semibold text-text-secondary uppercase tracking-wider">Database</p>
               <p className="font-semibold text-text-primary flex items-center gap-2 mt-1.5">
                 <span className={`w-2 h-2 rounded-full ${stats?.database_connected ? 'bg-success' : 'bg-error'}`} />
                 {stats?.database_connected ? 'Connected' : 'Disconnected'}
               </p>
             </div>
-            <div className="p-4 rounded-lg border border-border bg-surface-hover/30">
+            <div className="p-4 rounded-lg border border-border bg-surface-hover">
               <p className="text-xs font-semibold text-text-secondary uppercase tracking-wider">ChromaDB</p>
               <p className="font-semibold text-text-primary flex items-center gap-2 mt-1.5">
                 <span className={`w-2 h-2 rounded-full ${stats?.chromadb_connected ? 'bg-success' : 'bg-error'}`} />
                 {stats?.chromadb_connected ? 'Connected' : 'Disconnected'}
-              </p>
-            </div>
-            <div className="p-4 rounded-lg border border-border bg-surface-hover/30">
-              <p className="text-xs font-semibold text-text-secondary uppercase tracking-wider">Local LLM</p>
-              <p className="font-semibold text-text-primary flex items-center gap-2 mt-1.5">
-                <span className={`w-2 h-2 rounded-full ${stats?.local_llm_available ? 'bg-success' : 'bg-warning'}`} />
-                {stats?.local_llm_available ? 'Available' : 'Unavailable'}
-              </p>
-            </div>
-            <div className="p-4 rounded-lg border border-border bg-surface-hover/30">
-              <p className="text-xs font-semibold text-text-secondary uppercase tracking-wider">Last Indexed</p>
-              <p className="font-semibold text-text-primary mt-1.5 truncate">
-                {stats?.last_indexed_at ? new Date(stats.last_indexed_at).toLocaleString() : 'Never'}
               </p>
             </div>
           </div>

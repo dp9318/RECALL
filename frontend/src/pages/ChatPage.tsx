@@ -85,30 +85,21 @@ export function ChatPage() {
   
   return (
     <div className="h-full flex flex-col max-w-4xl mx-auto w-full">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 p-4 bg-surface rounded-xl border border-border">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary">Chat / Ask RECALL</h1>
-          <p className="text-text-secondary mt-1">Query your persistent memory with natural language</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Select
-            value={selectedProject}
-            onChange={(e: ChangeEvent<HTMLSelectElement>) => setSelectedProject(e.target.value)}
-            options={[
-              { value: '', label: 'All Projects' },
-              ...projects.map(p => ({ value: p.project_id, label: p.name })),
-            ]}
-            placeholder="Select project context"
-            className="w-64"
-          />
-          <Button variant="outline" onClick={handleNewChat} disabled={messages.length === 0 && !loading}>
-            <svg className="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            New Chat
-          </Button>
-        </div>
+      {/* Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3 mb-4">
+        <Select
+          value={selectedProject}
+          onChange={(e: ChangeEvent<HTMLSelectElement>) => setSelectedProject(e.target.value)}
+          options={[
+            { value: '', label: 'All Projects' },
+            ...projects.map(p => ({ value: p.project_id, label: p.name })),
+          ]}
+          placeholder="Select project context"
+          className="w-64"
+        />
+        <Button variant="outline" size="sm" onClick={handleNewChat} disabled={messages.length === 0 && !loading}>
+          New Chat
+        </Button>
       </div>
       
       {/* Messages */}
@@ -161,7 +152,7 @@ export function ChatPage() {
                   className={`
                     inline-block px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap
                     ${message.role === 'user'
-                      ? 'bg-primary text-white rounded-tr-sm'
+                      ? 'bg-white text-black rounded-tr-sm'
                       : 'bg-surface border border-border rounded-tl-sm'
                     }
                   `}

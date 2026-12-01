@@ -83,7 +83,7 @@ export function Sidebar({ isOpen, onClose, collapsed = false, onToggleCollapse }
       {/* Mobile overlay */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden"
+          className="fixed inset-0 bg-black/40 z-40 lg:hidden"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -93,9 +93,9 @@ export function Sidebar({ isOpen, onClose, collapsed = false, onToggleCollapse }
       <aside
         className={`
           fixed top-0 bottom-0 left-0 z-40 h-screen bg-surface border-r border-border
-          flex flex-col transition-all duration-300 ease-in-out select-none
+          flex flex-col select-none
           ${collapsed ? 'w-20' : 'w-64'}
-          ${isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}
+          ${isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
         `}
         aria-label="Main navigation"
       >
@@ -191,11 +191,11 @@ export function Sidebar({ isOpen, onClose, collapsed = false, onToggleCollapse }
         <div className="p-4 border-t border-border flex-shrink-0 mt-auto bg-surface">
           {!collapsed ? (
             <div className="text-xs text-text-muted text-center font-medium tracking-wide">
-              RECALL v3.1.0
+              RECALL v3.1.4
             </div>
           ) : (
             <div className="text-[10px] text-text-muted text-center font-mono">
-              v3.1.0
+              v3.1.4
             </div>
           )}
         </div>

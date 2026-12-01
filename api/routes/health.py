@@ -17,6 +17,8 @@ router = APIRouter(tags=["health"])
 def health(manager: MemoryManager = Depends(get_manager)) -> dict[str, Any]:
     database_connected = True
     semantic_index = getattr(manager, "_semantic_index", None)
+    if semantic_index is None:
+        semantic_index = getattr(getattr(manager, "_uow", None), "_semantic_index", None)
     chromadb_connected = False
     if semantic_index is not None and hasattr(semantic_index, "health_check"):
         try:

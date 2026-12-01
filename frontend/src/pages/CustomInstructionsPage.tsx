@@ -153,10 +153,7 @@ export function CustomInstructionsPage() {
   
   if (loading) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="h-8 bg-surface-hover rounded w-1/3" />
-        </div>
+      <div className="space-y-6">
         <div className="space-y-4">
           {[1, 2, 3].map(i => (
             <Card key={i}><CardContent className="pt-6"><div className="h-24 bg-surface-hover rounded" /></CardContent></Card>
@@ -168,18 +165,12 @@ export function CustomInstructionsPage() {
   
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary">Custom Instructions</h1>
-          <p className="text-text-secondary mt-1">
-            Manage {total} user-authored instruction{total !== 1 ? 's' : ''}
-          </p>
-        </div>
-        <Button variant="primary" onClick={handleOpenCreateModal}>
-          <svg className="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-          </svg>
+        <p className="text-sm text-text-secondary">
+          {total} user-authored instruction{total !== 1 ? 's' : ''}
+        </p>
+        <Button variant="primary" size="sm" onClick={handleOpenCreateModal}>
           Create Instruction
         </Button>
       </div>
@@ -238,7 +229,7 @@ export function CustomInstructionsPage() {
                     <div className="flex items-start gap-3 flex-1 min-w-0">
                       <div className={`
                         w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0
-                        ${instruction.scope === 'global' ? 'bg-primary-light text-primary' : 'bg-sky-500/10 text-sky-500'}
+                        ${instruction.scope === 'global' ? 'bg-zinc-800 text-white' : 'bg-zinc-800 text-zinc-200'}
                       `}>
                         {instruction.scope === 'global' ? (
                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">

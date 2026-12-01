@@ -1478,11 +1478,14 @@ def test_frontend_serving_and_spa_fallback():
     if not (frontend_dist.is_dir() and (frontend_dist / "index.html").is_file()):
         return
 
-    # 1. Root / returns index.html
+    # 1. Root / returns index.html without cache/ETag or legacy theme script
     r_root = client.get("/")
     assert r_root.status_code == 200
     assert "text/html" in r_root.headers.get("content-type", "")
+    assert "no-store" in r_root.headers.get("cache-control", "")
+    assert "etag" not in {k.lower() for k in r_root.headers.keys()}
     assert "<title>RECALL</title>" in r_root.text
+    assert "prefers-color-scheme: dark" not in r_root.text
 
     # 2. SPA client-side routes fallback to index.html
     for spa_path in ["/overview", "/chat", "/settings"]:
@@ -1513,6 +1516,69 @@ def test_frontend_serving_and_spa_fallback():
 
     r_docs = client.get("/docs")
     assert r_docs.status_code == 200
+
+    # 7. Browser HTML reloads on SPA paths colliding with API routes serve index.html
+    for browser_path in ["/memories", "/memories/new", f"/memories/{uuid4()}", "/conflicts", "/recall/memories"]:
+        r_browser = client.get(browser_path, headers={"Accept": "text/html,application/xhtml+xml"})
+        assert r_browser.status_code == 200, f"Expected 200 HTML for {browser_path}, got {r_browser.status_code}"
+        assert "text/html" in r_browser.headers.get("content-type", "")
+        assert "<title>RECALL</title>" in r_browser.text
+
+
+def test_app_lifespan_closes_owned_manager_and_semantic_recovers(tmp_path, monkeypatch):
+    """Verify app lifespan closes owned MemoryManager on shutdown and semantic index recovers from transient init failure."""
+    from unittest.mock import Mock
+    from database.repositories.semantic_index_repo import SQLiteSemanticIndexRepository
+
+    closed = {"count": 0}
+
+    class OwnedFakeManager(FakeMemoryManager):
+        def close(self):
+            closed["count"] += 1
+
+    monkeypatch.setattr("api.dependencies.create_memory_manager", lambda: OwnedFakeManager())
+    app = create_app()
+    with TestClient(app) as client:
+        res = client.get("/api/health")
+        assert res.status_code == 200
+        assert res.json()["chromadb_connected"] is True
+
+    assert closed["count"] == 1
+
+    class DummyEmbeddingFn:
+        @staticmethod
+        def name() -> str:
+            return "dummy"
+
+        def __call__(self, input):
+            return [[0.1, 0.2, 0.3] for _ in input]
+
+    # Verify SQLiteSemanticIndexRepository retries transient init errors and resets on close()
+    repo = SQLiteSemanticIndexRepository(
+        conn=Mock(),
+        persist_directory=tmp_path / "chroma_recover",
+        embedding_function=DummyEmbeddingFn(),
+        embedding_provider="sentence-transformers",
+        embedding_model="all-MiniLM-L6-v2",
+    )
+    attempts = {"n": 0}
+    real_client_cls = __import__("chromadb").PersistentClient
+
+    def flaky_client(*args, **kwargs):
+        attempts["n"] += 1
+        if attempts["n"] <= 3:
+            raise RuntimeError("transient lock")
+        return real_client_cls(*args, **kwargs)
+
+    monkeypatch.setattr("database.repositories.semantic_index_repo.chromadb.PersistentClient", flaky_client)
+    first_health = repo.health_check()
+    assert first_health.success and first_health.value["status"] == "unavailable"
+
+    second_health = repo.health_check()
+    assert second_health.success and second_health.value["status"] == "healthy"
+    repo.close()
+    assert repo._initialized is False
+    assert repo._init_error is None
 
 
 def test_api_main_defaults_to_localhost(monkeypatch):

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
+import time
 from typing import Any, Optional
 from uuid import UUID
 
@@ -45,82 +47,106 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
         self._memory_collection: Optional[Any] = None
         self._initialized = False
         self._init_error: Optional[str] = None
+        self._permanent_init_error = False
         self._identity_mismatch = False
+        self._lock = threading.RLock()
 
     def _initialize(self) -> None:
-        if self._initialized or self._init_error:
-            return
-        if not CHROMADB_AVAILABLE:
-            self._init_error = (
-                "ChromaDB is unavailable. Install RECALL's semantic extra with "
-                "`python -m pip install -e '.[semantic]'`."
-            )
-            return
-        if (
-            self._embedding_function is None
-            or not self._embedding_provider
-            or not self._embedding_model
-        ):
-            self._init_error = (
-                "Semantic embedding is not configured. Use the Core composition "
-                "factory or inject an embedding function with provider and model identity."
-            )
-            return
-
-        try:
-            self._persist_directory.mkdir(parents=True, exist_ok=True)
-            self._client = chromadb.PersistentClient(
-                path=str(self._persist_directory)
-            )
-            existing = {
-                getattr(collection, "name", collection)
-                for collection in self._client.list_collections()
-            }
-            if self.COLLECTION_NAME in existing:
-                self._memory_collection = self._client.get_collection(
-                    name=self.COLLECTION_NAME,
-                    embedding_function=None,
-                )
-            else:
-                self._memory_collection = self._client.create_collection(
-                    name=self.COLLECTION_NAME,
-                    metadata=self._expected_metadata(),
-                    embedding_function=self._embedding_function,
-                )
-            actual_metadata = self._memory_collection.metadata or {}
-            expected_metadata = self._expected_metadata()
-            mismatches = {
-                key: (actual_metadata.get(key), expected_metadata[key])
-                for key in self.IDENTITY_KEYS
-                if actual_metadata.get(key) != expected_metadata[key]
-            }
-            if actual_metadata.get("hnsw:space") != "cosine":
-                mismatches["hnsw:space"] = (
-                    actual_metadata.get("hnsw:space"),
-                    "cosine",
-                )
-            self._initialized = True
-            if mismatches:
-                self._identity_mismatch = True
+        with self._lock:
+            if self._initialized or self._permanent_init_error:
+                return
+            self._init_error = None
+            if not CHROMADB_AVAILABLE:
                 self._init_error = (
-                    "Chroma memory collection embedding identity does not match "
-                    f"the configured provider/model: {mismatches}. Run the explicit "
-                    "semantic-index rebuild to re-embed canonical SQLite memories."
+                    "ChromaDB is unavailable. Install RECALL's semantic extra with "
+                    "`python -m pip install -e '.[semantic]'`."
                 )
-            else:
-                self._memory_collection = self._client.get_collection(
-                    name=self.COLLECTION_NAME,
-                    embedding_function=self._embedding_function,
+                self._permanent_init_error = True
+                return
+            if (
+                self._embedding_function is None
+                or not self._embedding_provider
+                or not self._embedding_model
+            ):
+                self._init_error = (
+                    "Semantic embedding is not configured. Use the Core composition "
+                    "factory or inject an embedding function with provider and model identity."
                 )
-        except Exception as exc:
-            self._init_error = f"Failed to initialize ChromaDB: {exc}"
+                self._permanent_init_error = True
+                return
+
+            last_exc: Optional[Exception] = None
+            for attempt in range(3):
+                try:
+                    self._persist_directory.mkdir(parents=True, exist_ok=True)
+                    self._client = chromadb.PersistentClient(
+                        path=str(self._persist_directory)
+                    )
+                    existing = {
+                        getattr(collection, "name", collection)
+                        for collection in self._client.list_collections()
+                    }
+                    if self.COLLECTION_NAME in existing:
+                        self._memory_collection = self._client.get_collection(
+                            name=self.COLLECTION_NAME,
+                            embedding_function=None,
+                        )
+                    else:
+                        self._memory_collection = self._client.create_collection(
+                            name=self.COLLECTION_NAME,
+                            metadata=self._expected_metadata(),
+                            embedding_function=self._embedding_function,
+                        )
+                    actual_metadata = self._memory_collection.metadata or {}
+                    expected_metadata = self._expected_metadata()
+                    mismatches = {
+                        key: (actual_metadata.get(key), expected_metadata[key])
+                        for key in self.IDENTITY_KEYS
+                        if actual_metadata.get(key) != expected_metadata[key]
+                    }
+                    if actual_metadata.get("hnsw:space") != "cosine":
+                        mismatches["hnsw:space"] = (
+                            actual_metadata.get("hnsw:space"),
+                            "cosine",
+                        )
+                    self._initialized = True
+                    if mismatches:
+                        self._identity_mismatch = True
+                        self._permanent_init_error = True
+                        self._init_error = (
+                            "Chroma memory collection embedding identity does not match "
+                            f"the configured provider/model: {mismatches}. Run the explicit "
+                            "semantic-index rebuild to re-embed canonical SQLite memories."
+                        )
+                    else:
+                        self._memory_collection = self._client.get_collection(
+                            name=self.COLLECTION_NAME,
+                            embedding_function=self._embedding_function,
+                        )
+                    return
+                except Exception as exc:
+                    last_exc = exc
+                    close = getattr(self._client, "close", None)
+                    if callable(close):
+                        try:
+                            close()
+                        except Exception:
+                            pass
+                    self._client = None
+                    self._memory_collection = None
+                    self._initialized = False
+                    if attempt < 2:
+                        time.sleep(0.15 * (attempt + 1))
+
+            self._init_error = f"Failed to initialize ChromaDB: {last_exc}"
 
     def _check_initialized(self) -> Optional[Result[Any]]:
-        if not self._initialized:
-            self._initialize()
-        if self._init_error:
-            return Result.err(self._init_error)
-        return None
+        with self._lock:
+            if not self._initialized:
+                self._initialize()
+            if self._init_error:
+                return Result.err(self._init_error)
+            return None
 
     def _expected_metadata(self) -> dict[str, str]:
         return {
@@ -272,56 +298,65 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
             return Result.err(f"Failed to rebuild semantic index: {exc}")
 
     def health_check(self) -> Result[dict[str, Any]]:
-        if not CHROMADB_AVAILABLE:
-            return Result.ok({
-                "status": "unavailable",
-                "reason": (
-                    "ChromaDB is unavailable; install `.[semantic]` to enable "
-                    "semantic retrieval."
-                ),
-            })
-        if not self._initialized:
-            self._initialize()
-        if self._init_error:
-            return Result.ok({
-                "status": "error" if self._identity_mismatch else "unavailable",
-                "reason": self._init_error,
-            })
-        try:
-            embeddings = self._embedding_function(
-                ["RECALL semantic index health check"]
-            )
-            if len(embeddings) != 1 or not embeddings[0]:
-                raise ValueError(
-                    "The configured embedding function returned no vector"
+        with self._lock:
+            if not CHROMADB_AVAILABLE:
+                return Result.ok({
+                    "status": "unavailable",
+                    "reason": (
+                        "ChromaDB is unavailable; install `.[semantic]` to enable "
+                        "semantic retrieval."
+                    ),
+                })
+            if not self._initialized:
+                self._initialize()
+            if self._init_error:
+                return Result.ok({
+                    "status": "error" if self._identity_mismatch else "unavailable",
+                    "reason": self._init_error,
+                })
+            try:
+                embeddings = self._embedding_function(
+                    ["RECALL semantic index health check"]
                 )
-            return Result.ok({
-                "status": "healthy",
-                "memory_count": self._memory_collection.count(),
-                "embedding_provider": self._embedding_provider,
-                "embedding_model": self._embedding_model,
-                "embedding_dimensions": len(embeddings[0]),
-            })
-        except Exception as exc:
-            return Result.ok({"status": "error", "error": str(exc)})
+                if len(embeddings) != 1 or not embeddings[0]:
+                    raise ValueError(
+                        "The configured embedding function returned no vector"
+                    )
+                return Result.ok({
+                    "status": "healthy",
+                    "memory_count": self._memory_collection.count(),
+                    "embedding_provider": self._embedding_provider,
+                    "embedding_model": self._embedding_model,
+                    "embedding_dimensions": len(embeddings[0]),
+                })
+            except Exception as exc:
+                return Result.ok({"status": "error", "error": str(exc)})
 
     def warmup(self) -> Result[bool]:
         """Pre-initialize Chroma client, collection, and embedding function."""
-        err = self._check_initialized()
-        if err:
-            return err
-        if hasattr(self._embedding_function, "warmup"):
-            try:
-                return self._embedding_function.warmup()
-            except Exception as exc:
-                return Result.err(f"Embedding warmup failed: {exc}")
-        return Result.ok(True)
+        with self._lock:
+            err = self._check_initialized()
+            if err:
+                return err
+            if hasattr(self._embedding_function, "warmup"):
+                try:
+                    return self._embedding_function.warmup()
+                except Exception as exc:
+                    return Result.err(f"Embedding warmup failed: {exc}")
+            return Result.ok(True)
 
     def close(self) -> None:
         """Release the Chroma client when its implementation exposes close()."""
-        close = getattr(self._client, "close", None)
-        if callable(close):
-            close()
-        self._memory_collection = None
-        self._client = None
-        self._initialized = False
+        with self._lock:
+            close = getattr(self._client, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
+            self._memory_collection = None
+            self._client = None
+            self._initialized = False
+            self._init_error = None
+            self._permanent_init_error = False
+            self._identity_mismatch = False

@@ -10,12 +10,12 @@ interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 
 const variants: Record<BadgeVariant, string> = {
   default: 'bg-surface-hover text-text-secondary border border-border',
-  success: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20',
-  warning: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
-  error: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20',
-  info: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20',
-  primary: 'bg-primary-light text-primary border border-primary/25',
-  outline: 'border border-border text-text-secondary bg-transparent',
+  success: 'bg-zinc-900 text-green-400 border border-green-700',
+  warning: 'bg-zinc-900 text-yellow-400 border border-yellow-700',
+  error: 'bg-zinc-900 text-red-400 border border-red-700',
+  info: 'bg-zinc-900 text-zinc-200 border border-zinc-600',
+  primary: 'bg-zinc-800 text-white border border-zinc-600',
+  outline: 'border border-border text-text-secondary bg-surface',
 };
 
 const sizes: Record<BadgeSize, string> = {

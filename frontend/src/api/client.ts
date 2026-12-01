@@ -23,7 +23,7 @@ import type {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL !== undefined
     ? import.meta.env.VITE_API_BASE_URL
-    : (import.meta.env.DEV ? '/api' : '');
+    : '/api';
 
 export function createApiError(message: string, status: number, response?: Response): Error {
   const error = new Error(message);

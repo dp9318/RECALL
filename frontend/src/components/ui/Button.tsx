@@ -8,14 +8,14 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className = '', variant = 'primary', size = 'md', disabled, children, asChild, ...props }, ref) => {
-    const baseClasses = 'inline-flex items-center justify-center font-medium rounded-lg transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none';
+    const baseClasses = 'inline-flex items-center justify-center font-medium rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none';
     
     const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-      primary: 'bg-primary text-white hover:bg-primary-hover shadow-xs focus-visible:ring-primary',
-      secondary: 'bg-secondary text-white hover:bg-slate-600 focus-visible:ring-secondary',
-      outline: 'border border-border bg-surface text-text-primary hover:bg-surface-hover hover:text-primary hover:border-primary/50 focus-visible:ring-primary',
-      ghost: 'text-text-secondary hover:text-text-primary hover:bg-surface-hover focus-visible:ring-primary',
-      danger: 'bg-error text-white hover:bg-red-600 focus-visible:ring-error',
+      primary: 'bg-white text-black hover:bg-zinc-200 focus-visible:ring-white',
+      secondary: 'bg-zinc-800 text-white hover:bg-zinc-700 border border-border focus-visible:ring-white',
+      outline: 'border border-border bg-surface text-white hover:bg-surface-hover focus-visible:ring-white',
+      ghost: 'text-text-secondary hover:text-white hover:bg-surface-hover focus-visible:ring-white',
+      danger: 'bg-error text-white hover:bg-red-700 focus-visible:ring-error',
     };
     
     const sizes: Record<NonNullable<ButtonProps['size']>, string> = {

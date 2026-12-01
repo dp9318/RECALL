@@ -90,7 +90,7 @@ export function SettingsPage() {
   
   if (loading) {
     return (
-      <div className="space-y-6 animate-pulse">
+      <div className="space-y-6">
         <div className="h-8 bg-surface-hover rounded w-1/3" />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card><CardContent className="pt-6"><div className="h-64 bg-surface-hover rounded" /></CardContent></Card>
@@ -102,12 +102,6 @@ export function SettingsPage() {
   
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-text-primary">Settings</h1>
-        <p className="text-text-secondary mt-1">Manage projects, sessions, and system configuration</p>
-      </div>
-      
       {/* Tabs */}
       <div className="border-b border-border">
         <nav className="flex gap-1" aria-label="Settings tabs">
@@ -124,7 +118,7 @@ export function SettingsPage() {
                 px-4 py-2 text-sm font-medium rounded-t-lg border-b-2 transition-all
                 ${activeTab === tab.id
                   ? 'border-primary text-primary'
-                  : 'border-transparent text-text-secondary hover:text-text-primary hover:border-gray-300'
+                  : 'border-transparent text-text-secondary hover:text-text-primary hover:border-zinc-500'
                 }
               `}
             >
@@ -152,7 +146,7 @@ export function SettingsPage() {
             </CardHeader>
             <CardContent>
               {projectActionError && (
-                <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 rounded-md text-sm flex items-center justify-between">
+                <div className="mb-4 p-3 bg-zinc-900 border border-red-700 text-red-300 rounded-md text-sm flex items-center justify-between">
                   <span>{projectActionError}</span>
                   <button
                     type="button"
@@ -164,9 +158,9 @@ export function SettingsPage() {
                 </div>
               )}
 
-              <form onSubmit={handleCreateProject} className="mb-6 p-4 bg-surface-hover/30 border border-border rounded-lg">
+              <form onSubmit={handleCreateProject} className="mb-6 p-4 bg-surface-hover border border-border rounded-lg">
                 {createError && (
-                  <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 rounded-md text-sm">
+                  <div className="mb-4 p-3 bg-zinc-900 border border-red-700 text-red-300 rounded-md text-sm">
                     {createError}
                   </div>
                 )}
@@ -334,12 +328,6 @@ export function SettingsPage() {
                       </dd>
                     </div>
                   </div>
-                  {stats.last_indexed_at && (
-                    <div className="pt-4 border-t border-border">
-                      <dt className="text-sm text-text-secondary">Last Indexed</dt>
-                      <dd className="text-text-primary font-medium mt-0.5">{new Date(stats.last_indexed_at).toLocaleString()}</dd>
-                    </div>
-                  )}
                 </dl>
               )}
             </CardContent>
@@ -352,39 +340,32 @@ export function SettingsPage() {
             <CardContent>
               {health && (
                 <dl className="space-y-3">
-                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover/30">
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover">
                     <dt className="text-sm text-text-secondary">Overall Status</dt>
                     <dd className="flex items-center gap-2">
                       <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-success' : health.status === 'degraded' ? 'bg-warning' : 'bg-error'}`} />
                       <span className="font-semibold capitalize text-text-primary">{health.status}</span>
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover/30">
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover">
                     <dt className="text-sm text-text-secondary">Database</dt>
                     <dd className="flex items-center gap-2 text-text-primary font-medium">
                       <span className={`w-2 h-2 rounded-full ${health.database_connected ? 'bg-success' : 'bg-error'}`} />
                       <span>{health.database_connected ? 'Connected' : 'Disconnected'}</span>
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover/30">
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover">
                     <dt className="text-sm text-text-secondary">ChromaDB</dt>
                     <dd className="flex items-center gap-2 text-text-primary font-medium">
                       <span className={`w-2 h-2 rounded-full ${health.chromadb_connected ? 'bg-success' : 'bg-error'}`} />
                       <span>{health.chromadb_connected ? 'Connected' : 'Disconnected'}</span>
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover/30">
-                    <dt className="text-sm text-text-secondary">Local LLM</dt>
-                    <dd className="flex items-center gap-2 text-text-primary font-medium">
-                      <span className={`w-2 h-2 rounded-full ${health.local_llm_available ? 'bg-success' : 'bg-warning'}`} />
-                      <span>{health.local_llm_available ? 'Available' : 'Unavailable'}</span>
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover/30">
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover">
                     <dt className="text-sm text-text-secondary">API Version</dt>
-                    <dd className="font-mono text-xs font-semibold text-text-primary px-2 py-0.5 rounded bg-surface-hover border border-border">{health.api_version}</dd>
+                    <dd className="font-mono text-xs font-semibold text-text-primary px-2 py-0.5 rounded bg-surface border border-border">{health.api_version}</dd>
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover/30">
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-hover">
                     <dt className="text-sm text-text-secondary">Last Check</dt>
                     <dd className="text-text-muted text-xs">{new Date(health.timestamp).toLocaleString()}</dd>
                   </div>

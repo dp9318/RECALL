@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.routes import (
@@ -36,7 +37,21 @@ def create_app(memory_manager: MemoryManager | None = None) -> FastAPI:
         FastAPI: Fully configured ASGI application with CORS middleware, state,
         all modular routers mounted, and production frontend served at root.
     """
-    app = FastAPI(title="RECALL HTTP API", version="1.2.0")
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        try:
+            yield
+        finally:
+            if getattr(application.state, "_owns_memory_manager", False):
+                owned = getattr(application.state, "memory_manager", None)
+                if owned is not None:
+                    close_fn = getattr(owned, "close", None)
+                    if callable(close_fn):
+                        close_fn()
+                application.state.memory_manager = None
+                application.state._owns_memory_manager = False
+
+    app = FastAPI(title="RECALL HTTP API", version="1.2.0", lifespan=lifespan)
 
     cors_origins = [
         origin.strip()
@@ -61,6 +76,7 @@ def create_app(memory_manager: MemoryManager | None = None) -> FastAPI:
     )
 
     app.state.memory_manager = memory_manager
+    app.state._owns_memory_manager = False
 
     # Register modular API routers (mounted at root and with /api prefix for proxy compatibility)
     routers = [
@@ -80,14 +96,48 @@ def create_app(memory_manager: MemoryManager | None = None) -> FastAPI:
 
     # Mount pre-built production frontend if available
     frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
-    if frontend_dist.is_dir() and (frontend_dist / "index.html").is_file():
+    index_html_path = frontend_dist / "index.html"
+    if frontend_dist.is_dir() and index_html_path.is_file():
         assets_dir = frontend_dist / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend_assets")
 
+        _no_store_headers = {
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        }
+
+        def _serve_index_html() -> HTMLResponse:
+            return HTMLResponse(
+                content=index_html_path.read_text(encoding="utf-8"),
+                headers=_no_store_headers,
+            )
+
+        @app.middleware("http")
+        async def spa_html_navigation_middleware(request: Request, call_next):
+            if request.method == "GET":
+                path = request.url.path
+                accept = request.headers.get("accept", "")
+                is_api_or_docs = (
+                    path == "/api"
+                    or path.startswith("/api/")
+                    or path in {"/docs", "/redoc", "/openapi.json"}
+                    or path.startswith("/docs/")
+                    or path.startswith("/assets/")
+                )
+                if not is_api_or_docs and "text/html" in accept:
+                    rel = path.lstrip("/")
+                    if rel:
+                        candidate = (frontend_dist / rel).resolve()
+                        if candidate.is_file() and str(candidate).startswith(str(frontend_dist.resolve())):
+                            return FileResponse(str(candidate))
+                    return _serve_index_html()
+            return await call_next(request)
+
         @app.get("/", include_in_schema=False)
         async def serve_root():
-            return FileResponse(str(frontend_dist / "index.html"), headers={"Cache-Control": "no-store"})
+            return _serve_index_html()
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str):
@@ -97,7 +147,7 @@ def create_app(memory_manager: MemoryManager | None = None) -> FastAPI:
                 candidate = (frontend_dist / full_path).resolve()
                 if candidate.is_file() and str(candidate).startswith(str(frontend_dist.resolve())):
                     return FileResponse(str(candidate))
-            return FileResponse(str(frontend_dist / "index.html"), headers={"Cache-Control": "no-store"})
+            return _serve_index_html()
 
     return app
 

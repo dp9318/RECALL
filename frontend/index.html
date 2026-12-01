@@ -9,28 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>RECALL</title>
     <meta name="description" content="RECALL is a persistent memory engine for AI coding agents. Retrieve project context, manage custom instructions, and resolve conflicts." />
-    <script>
-      (function() {
-        try {
-          var stored = localStorage.getItem('recall-theme');
-          var isDark = stored !== null
-            ? stored === 'dark'
-            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var root = document.documentElement;
-          if (isDark) {
-            root.classList.add('dark');
-            root.classList.remove('light');
-            root.setAttribute('data-theme', 'dark');
-            root.style.colorScheme = 'dark';
-          } else {
-            root.classList.add('light');
-            root.classList.remove('dark');
-            root.setAttribute('data-theme', 'light');
-            root.style.colorScheme = 'light';
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script>try{localStorage.removeItem('recall-theme');document.documentElement.classList.remove('dark','light');document.documentElement.removeAttribute('data-theme');document.documentElement.style.colorScheme='dark';}catch(e){}</script>
   </head>
   <body>
     <div id="app"></div>

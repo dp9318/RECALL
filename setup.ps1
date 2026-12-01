@@ -1,9 +1,9 @@
-# RECALL v3.1.0 - Windows PowerShell Setup & Verification Script
+# RECALL v3.1.4 - Windows PowerShell Setup & Verification Script
 $ErrorActionPreference = "Stop"
 if ($PSScriptRoot) { Set-Location $PSScriptRoot }
 
 Write-Host "=====================================================================" -ForegroundColor Cyan
-Write-Host " RECALL v3.1.0 - Windows Installation & Environment Setup" -ForegroundColor Cyan
+Write-Host " RECALL v3.1.4 - Windows Installation & Environment Setup" -ForegroundColor Cyan
 Write-Host "=====================================================================" -ForegroundColor Cyan
 Write-Host ""
 

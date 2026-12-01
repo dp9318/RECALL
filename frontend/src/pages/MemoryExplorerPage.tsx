@@ -122,20 +122,9 @@ export function MemoryExplorerPage() {
   if (loading && memories.length === 0) {
     return (
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="animate-pulse">
-            <div className="h-8 bg-surface-hover rounded w-1/3" />
-            <div className="h-4 bg-surface-hover rounded w-1/4 mt-1" />
-          </div>
-          <div className="animate-pulse flex gap-2">
-            <div className="h-10 bg-surface-hover rounded w-48" />
-            <div className="h-10 bg-surface-hover rounded w-48" />
-            <div className="h-10 bg-surface-hover rounded w-48" />
-          </div>
-        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[...Array(6)].map((_, i) => (
-            <Card key={i} className="animate-pulse">
+            <Card key={i}>
               <CardContent className="pt-6">
                 <div className="h-4 bg-surface-hover rounded w-1/2 mb-3" />
                 <div className="h-16 bg-surface-hover rounded" />
@@ -150,16 +139,13 @@ export function MemoryExplorerPage() {
   
   return (
     <div className="space-y-6">
-      {/* Header & Filters */}
+      {/* Filters & Create */}
       <div>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-text-primary">Memory Explorer</h1>
-            <p className="text-text-secondary mt-1">
-              Browse and search {total > 0 ? `${total} memories` : 'memories'} across projects
-            </p>
-          </div>
-          <Button variant="primary" asChild>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+          <p className="text-sm text-text-secondary">
+            {total > 0 ? `${total} memories` : 'No memories'} across projects
+          </p>
+          <Button variant="primary" size="sm" asChild>
             <Link to="/memories/new">Create Memory</Link>
           </Button>
         </div>
@@ -218,7 +204,7 @@ export function MemoryExplorerPage() {
       
       {/* Action Error Banner */}
       {actionError && (
-        <div className="p-4 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 rounded-lg text-sm flex items-center justify-between">
+        <div className="p-4 bg-zinc-900 border border-red-700 text-red-300 rounded-lg text-sm flex items-center justify-between">
           <span>{actionError}</span>
           <button
             type="button"
@@ -266,7 +252,7 @@ export function MemoryExplorerPage() {
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {memories.map((memory) => (
-              <Card key={memory.memory_id} className="hover:shadow-md transition-shadow">
+              <Card key={memory.memory_id}>
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2 flex-1 min-w-0">
