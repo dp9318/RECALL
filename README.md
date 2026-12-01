@@ -83,7 +83,7 @@ Unresolved / abstain
 RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. In `v3.1.4`, the dashboard uses a lightweight, minimal, high-contrast single-theme design (with zero glassmorphism, legacy dark-theme loaders, or heavy polling) so developers can explore memories, manage custom instructions, audit conflict resolutions, and inspect system health while preserving CPU/RAM for local LLM processing.
 
 <p align="center">
-  <img src="readme_src/ui_light.png" alt="RECALL Web Dashboard Preview" width="100%" />
+  <img src="readme_src/ui.png" alt="RECALL Web Dashboard Preview" width="100%" />
 </p>
 
 ---
