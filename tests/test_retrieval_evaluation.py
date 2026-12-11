@@ -203,7 +203,9 @@ def _baseline_cases(project_a: UUID, memories: list[Memory]) -> list[RetrievalEv
                 (memories[0].id, 0.96),
                 (memories[5].id, 0.94),
                 (memories[6].id, 0.70),
-                (memories[4].id, 0.12),
+                # Calibrated v3.1.5 similarity floor (0.22) filters noise (<0.22);
+                # use valid global match confidence (0.42) when testing scope inclusion.
+                (memories[4].id, 0.42),
             ],
         ),
         RetrievalEvalCase(
@@ -221,7 +223,10 @@ def _baseline_cases(project_a: UUID, memories: list[Memory]) -> list[RetrievalEv
             query="quantum entanglement",
             project_id=project_a,
             relevant_ids=set(),
-            semantic_hits=[],
+            semantic_hits=[
+                (memories[0].id, 0.12),
+                (memories[2].id, 0.08),
+            ],
         ),
     ]
 

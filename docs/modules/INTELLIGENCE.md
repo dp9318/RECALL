@@ -8,12 +8,11 @@ Provide retrieval ranking and safe conflict resolution, with a bounded local 1Bâ
 
 Support:
 
-- project-aware filtering;
-- keyword/structured retrieval;
-- semantic retrieval from ChromaDB using the local Sentence Transformers
-  model `sentence-transformers/all-MiniLM-L6-v2` by default;
-- result ranking;
-- bounded candidate sets;
+- project-aware filtering and consistent `include_global` / `include_historical` parity across SQL and semantic retrieval (`DELETED` always excluded; `include_historical=False` restricts both paths to `ACTIVE` records);
+- stopword-filtered, CamelCase/snake_case identifier-aware keyword/structured retrieval;
+- semantic retrieval from ChromaDB (with deterministic `::chunk::` indexing for long memories and `compaction_summary` entries) using the local Sentence Transformers model `sentence-transformers/all-MiniLM-L6-v2` by default;
+- calibrated minimum relevance gating (`MIN_SEMANTIC_SIMILARITY = 0.22` / corroborated lexical+semantic eligibility) applied *before* structural ranking bonuses so unrelated or stopword-only queries abstain (`RetrievalResult.abstained = True`);
+- result ranking and bounded candidate sets;
 - provenance preservation.
 
 The provider is configured with `RECALL_EMBEDDING_PROVIDER`,

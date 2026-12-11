@@ -35,8 +35,11 @@ def list_memories(
         include_historical = True
     elif status == "all":
         status_filter = None
+        include_historical = True
     elif status:
         status_filter = _parse_status(status, MemoryStatus, "status")
+    elif include_historical:
+        status_filter = None
     else:
         status_filter = MemoryStatus.ACTIVE
 

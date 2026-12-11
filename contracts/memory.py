@@ -73,3 +73,4 @@ class MemorySearchParams:
     limit: int = 50
     offset: int = 0
     include_historical: bool = False
+    include_global: bool = False

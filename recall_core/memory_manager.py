@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -688,17 +689,17 @@ class MemoryManager:
                         m for m in global_res.value.items
                         if m.project_id is None and m.id not in seen_ids
                     )
-            if len(memories) < 2:
+            instr_res = self.get_active_instructions(project_id)
+            if not instr_res.success:
+                return Result.err(instr_res.error or "Failed to load active custom instructions for conflict check")
+            active_instructions = instr_res.value or []
+            if len(memories) < 2 and not (len(memories) >= 1 and active_instructions):
                 return Result.ok(None)
             from contracts.conflict import ConflictCandidate
             candidates = [
                 ConflictCandidate(id=m.id, memory=m, relevance_score=1.0)
                 for m in memories
             ]
-            instr_res = self.get_active_instructions(project_id)
-            if not instr_res.success:
-                return Result.err(instr_res.error or "Failed to load active custom instructions for conflict check")
-            active_instructions = instr_res.value or []
             return self.detect_and_resolve_conflicts(
                 candidates, active_instructions, project_id=project_id
             )
@@ -733,7 +734,15 @@ class MemoryManager:
                     context, instructions
                 )
 
-            if len(context.active_memories) >= 2:
+            should_check_conflicts = (
+                len(context.active_memories) >= 2
+                or (
+                    len(context.active_memories) >= 1
+                    and request.include_custom_instructions
+                    and bool(context.custom_instructions)
+                )
+            )
+            if should_check_conflicts:
                 from contracts.conflict import ConflictCandidate
                 candidates = [
                     ConflictCandidate(id=m.id, memory=m, relevance_score=1.0)
@@ -748,9 +757,14 @@ class MemoryManager:
                     return Result.err(
                         conflict_res.error or "Conflict resolution failed during context assembly"
                     )
-                if conflict_res.value is not None:
+                if isinstance(conflict_res.value, ConflictResolutionResult):
                     res_val = conflict_res.value
-                    if res_val.decisions or res_val.preferred_candidates or res_val.unresolved_candidates:
+                    if res_val.metadata.get("rule") != "no_conflict" and (
+                        res_val.decisions
+                        or res_val.preferred_candidates
+                        or res_val.unresolved_candidates
+                        or res_val.has_unresolved()
+                    ):
                         context = self._context_assembly.apply_conflict_resolutions(
                             context, [res_val]
                         )
@@ -778,6 +792,81 @@ class MemoryManager:
         if memory.provenance == "explicit_user_update":
             return False
         return True
+
+    @staticmethod
+    def _synthesize_compacted_entry(memory: Memory, seen_sentences: set[str]) -> str:
+        """Preserve salient constraints, identifiers, rationale, and deduplicate filler."""
+        raw = (memory.content or "").strip()
+        if not raw:
+            return f"[{memory.id}]"
+
+        sentences = [
+            seg.strip()
+            for seg in re.split(r"(?<=[.!?])\s+|\n+", raw)
+            if seg.strip()
+        ]
+        if not sentences:
+            sentences = [raw]
+
+        deduped_sentences: list[str] = []
+        omitted_filler = False
+        for sentence in sentences:
+            norm = re.sub(r"\s+", " ", sentence).strip().lower()
+            if norm in seen_sentences:
+                omitted_filler = True
+                continue
+            seen_sentences.add(norm)
+            deduped_sentences.append(sentence)
+
+        if not deduped_sentences:
+            deduped_sentences = [sentences[0]]
+
+        if len(raw) <= 500:
+            joined = " ".join(deduped_sentences)
+            if omitted_filler and len(deduped_sentences) < len(sentences):
+                joined = f"{joined} [...]"
+            return f"[{memory.id}] {joined}"
+
+        salient_markers = re.compile(
+            r"\b(?:must|never|always|only|except|unless|when|if|provided|requires?|"
+            r"depends?|because|therefore|critical|warning|safe|unsafe|note|important|"
+            r"relationship|canonical|derived|supersedes?|rebuild)\b",
+            re.IGNORECASE,
+        )
+        identifier_pattern = re.compile(
+            r"[A-Za-z0-9]+_[A-Za-z0-9_]+|"          # snake_case / UPPER_SNAKE
+            r"\b[a-z]+[A-Z][A-Za-z0-9]*\b|"          # camelCase
+            r"\b[A-Z][a-z]+[A-Z][A-Za-z0-9]*\b|"     # PascalCase
+            r"\b[A-Za-z0-9_]+\(\)|"                  # func()
+            r"(?:~/|\./|[A-Za-z0-9_-]+/)[A-Za-z0-9_./-]+|"  # paths
+            r"\brecall\.[A-Za-z0-9_]+\b",            # dotted filenames
+        )
+
+        kept: list[str] = []
+        lead_chars = 0
+        omitted_mid = omitted_filler
+        for idx, sentence in enumerate(deduped_sentences):
+            if idx == 0 or lead_chars + len(sentence) <= 240:
+                kept.append(sentence)
+                lead_chars += len(sentence) + 1
+            elif salient_markers.search(sentence) or identifier_pattern.search(sentence):
+                kept.append(sentence)
+            else:
+                omitted_mid = True
+
+        body = " ".join(kept)
+        if omitted_mid and len(kept) < len(deduped_sentences):
+            body = f"{body} [...]"
+
+        missing_idents = [
+            tok
+            for tok in dict.fromkeys(identifier_pattern.findall(raw))
+            if tok not in body
+        ]
+        if missing_idents:
+            body = f"{body} [identifiers: {', '.join(missing_idents)}]"
+
+        return f"[{memory.id}] {body}"
 
     @staticmethod
     def _safe_int(value: Any, default: int = 0) -> int:
@@ -1023,8 +1112,10 @@ class MemoryManager:
                             compaction_op_id = str(uuid4())
                             now_iso = datetime.now(timezone.utc).isoformat()
 
+                            seen_sentences: set[str] = set()
                             summary_content = "\n".join(
-                                f"[{memory.id}] {memory.content[:500]}" for memory in to_compact
+                                self._synthesize_compacted_entry(memory, seen_sentences)
+                                for memory in to_compact
                             )
                             source_sessions = {memory.session_id for memory in to_compact}
                             summary_session_id = (

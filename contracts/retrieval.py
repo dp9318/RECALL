@@ -35,6 +35,7 @@ class RetrievalResult:
     structured_results: int = 0
     query: str = ""
     project_id: Optional[UUID] = None
+    abstained: bool = False
 
 
 @dataclass

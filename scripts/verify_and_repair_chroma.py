@@ -43,12 +43,16 @@ def inspect_consistency(sqlite_path: Path, chroma_path: Path) -> dict[str, Any]:
         conn.close()
 
     chroma_db = chroma_path / "chroma.sqlite3"
+    chroma_raw_ids: set[str] = set()
     chroma_ids: set[str] = set()
     if chroma_db.is_file():
         c_conn = sqlite3.connect(f"file:{chroma_db}?mode=ro", uri=True)
         try:
-            chroma_ids = {
+            chroma_raw_ids = {
                 row[0] for row in c_conn.execute("SELECT embedding_id FROM embeddings").fetchall()
+            }
+            chroma_ids = {
+                raw_id.split("::chunk::", 1)[0] for raw_id in chroma_raw_ids
             }
         finally:
             c_conn.close()
@@ -57,6 +61,7 @@ def inspect_consistency(sqlite_path: Path, chroma_path: Path) -> dict[str, Any]:
     stale = sorted(chroma_ids - active_ids)
     result["sqlite_active_count"] = len(active_ids)
     result["chroma_embedding_count"] = len(chroma_ids)
+    result["chroma_chunk_count"] = len(chroma_raw_ids)
     result["missing_in_chroma"] = missing
     result["stale_in_chroma"] = stale
     result["consistent"] = not missing and not stale

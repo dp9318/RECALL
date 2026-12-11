@@ -26,6 +26,10 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
 
     COLLECTION_NAME = "memories"
     IDENTITY_KEYS = ("recall_embedding_provider", "recall_embedding_model")
+    CHUNK_SEPARATOR = "::chunk::"
+    CHUNK_CHAR_THRESHOLD = 750
+    CHUNK_MAX_CHARS = 700
+    CHUNK_OVERLAP_CHARS = 120
 
     def __init__(
         self,
@@ -175,13 +179,115 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
             ),
         }
 
+    @classmethod
+    def _split_content_into_chunks(cls, memory: Memory) -> list[str]:
+        content = memory.content or ""
+        if (
+            memory.memory_type != "compaction_summary"
+            and len(content) <= cls.CHUNK_CHAR_THRESHOLD
+        ):
+            return [content]
+
+        if memory.memory_type == "compaction_summary":
+            # Split compaction summaries along entry blocks ([uuid] ...) so each
+            # compacted entry remains semantically searchable inside MiniLM's window.
+            lines = [line for line in content.splitlines() if line.strip()]
+            chunks: list[str] = []
+            current: list[str] = []
+            current_len = 0
+            for line in lines:
+                if line.startswith("[Compacted v") and not current:
+                    continue
+                if current and current_len + len(line) + 1 > cls.CHUNK_MAX_CHARS:
+                    chunks.append("\n".join(current))
+                    current = []
+                    current_len = 0
+                if len(line) > cls.CHUNK_MAX_CHARS:
+                    if current:
+                        chunks.append("\n".join(current))
+                        current = []
+                        current_len = 0
+                    chunks.extend(cls._window_text(line))
+                else:
+                    current.append(line)
+                    current_len += len(line) + 1
+            if current:
+                chunks.append("\n".join(current))
+            return chunks or [content]
+
+        return cls._window_text(content)
+
+    @classmethod
+    def _window_text(cls, text: str) -> list[str]:
+        if len(text) <= cls.CHUNK_MAX_CHARS:
+            return [text]
+        chunks: list[str] = []
+        step = max(1, cls.CHUNK_MAX_CHARS - cls.CHUNK_OVERLAP_CHARS)
+        start = 0
+        while start < len(text):
+            chunk = text[start : start + cls.CHUNK_MAX_CHARS]
+            chunks.append(chunk)
+            if start + cls.CHUNK_MAX_CHARS >= len(text):
+                break
+            start += step
+        return chunks
+
+    def _delete_canonical_ids(self, memory_ids: list[UUID]) -> None:
+        if not memory_ids or self._memory_collection is None:
+            return
+        targets = {str(mid) for mid in memory_ids}
+        if len(targets) == 1:
+            single_id = next(iter(targets))
+            try:
+                self._memory_collection.delete(where={"canonical_id": single_id})
+                return
+            except TypeError:
+                pass
+        else:
+            try:
+                self._memory_collection.delete(where={"canonical_id": {"$in": list(targets)}})
+                return
+            except (TypeError, ValueError):
+                pass
+        prefixes = tuple(f"{mid}{self.CHUNK_SEPARATOR}" for mid in targets)
+        try:
+            existing_ids = self._memory_collection.get(include=[]).get("ids", [])
+        except TypeError:
+            existing_ids = self._memory_collection.get().get("ids", [])
+        except Exception:
+            existing_ids = []
+        to_delete = [
+            rec_id
+            for rec_id in existing_ids
+            if rec_id in targets or rec_id.startswith(prefixes)
+        ]
+        if not to_delete:
+            to_delete = list(targets)
+        self._memory_collection.delete(ids=to_delete)
+
     def _upsert_memories(self, memories: list[Memory]) -> None:
         if not memories:
             return
+        ids: list[str] = []
+        documents: list[str] = []
+        metadatas: list[dict[str, str]] = []
+        self._delete_canonical_ids([memory.id for memory in memories])
+        for memory in memories:
+            base_meta = self._memory_metadata(memory)
+            chunks = self._split_content_into_chunks(memory)
+            for idx, chunk in enumerate(chunks):
+                rec_id = (
+                    str(memory.id)
+                    if idx == 0
+                    else f"{memory.id}{self.CHUNK_SEPARATOR}{idx}"
+                )
+                ids.append(rec_id)
+                documents.append(chunk)
+                metadatas.append(base_meta)
         self._memory_collection.upsert(
-            ids=[str(memory.id) for memory in memories],
-            documents=[memory.content for memory in memories],
-            metadatas=[self._memory_metadata(memory) for memory in memories],
+            ids=ids,
+            documents=documents,
+            metadatas=metadatas,
         )
 
     def index_memory(self, memory: Memory) -> Result[bool]:
@@ -190,7 +296,7 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
             return error
         try:
             if memory.status != MemoryStatus.ACTIVE:
-                self._memory_collection.delete(ids=[str(memory.id)])
+                self._delete_canonical_ids([memory.id])
                 return Result.ok(True)
             self._upsert_memories([memory])
             return Result.ok(True)
@@ -205,7 +311,7 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
         if error:
             return error
         try:
-            self._memory_collection.delete(ids=[str(memory_id)])
+            self._delete_canonical_ids([memory_id])
             return Result.ok(True)
         except Exception as exc:
             return Result.err(f"Failed to remove memory {memory_id}: {exc}")
@@ -251,20 +357,34 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
                         },
                     ]
                 }
+            query_limit = max(limit * 3, limit)
+            try:
+                total_count = int(self._memory_collection.count())
+                if total_count > 0:
+                    query_limit = min(query_limit, total_count)
+            except Exception:
+                pass
+
             results = self._memory_collection.query(
                 query_texts=[query],
-                n_results=limit,
+                n_results=max(1, query_limit),
                 where=where,
                 include=["distances"],
             )
             ids = results.get("ids", [[]])[0]
             distances = results.get("distances", [[]])[0]
-            return Result.ok(
-                [
-                    (UUID(memory_id), 1.0 - float(distance))
-                    for memory_id, distance in zip(ids, distances)
-                ]
-            )
+            best_by_canonical: dict[UUID, float] = {}
+            for raw_id, distance in zip(ids, distances):
+                canonical_str = str(raw_id).split(self.CHUNK_SEPARATOR, 1)[0]
+                canonical_uuid = UUID(canonical_str)
+                score = 1.0 - float(distance)
+                prev = best_by_canonical.get(canonical_uuid)
+                if prev is None or score > prev:
+                    best_by_canonical[canonical_uuid] = score
+            ranked_hits = sorted(
+                best_by_canonical.items(), key=lambda item: item[1], reverse=True
+            )[:limit]
+            return Result.ok(ranked_hits)
         except Exception as exc:
             return Result.err(f"Failed to search similar memories: {exc}")
 
@@ -322,9 +442,17 @@ class SQLiteSemanticIndexRepository(SemanticIndexRepository):
                     raise ValueError(
                         "The configured embedding function returned no vector"
                     )
+                try:
+                    raw_ids = self._memory_collection.get(include=[]).get("ids", [])
+                except TypeError:
+                    raw_ids = self._memory_collection.get().get("ids", [])
+                canonical_count = len(
+                    {str(rec_id).split(self.CHUNK_SEPARATOR, 1)[0] for rec_id in raw_ids}
+                )
                 return Result.ok({
                     "status": "healthy",
-                    "memory_count": self._memory_collection.count(),
+                    "memory_count": canonical_count,
+                    "chunk_count": len(raw_ids),
                     "embedding_provider": self._embedding_provider,
                     "embedding_model": self._embedding_model,
                     "embedding_dimensions": len(embeddings[0]),

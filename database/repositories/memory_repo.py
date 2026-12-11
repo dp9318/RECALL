@@ -229,12 +229,26 @@ class SQLiteMemoryRepository(MemoryRepository):
             values = []
 
             if params.query:
-                conditions.append("content LIKE ?")
-                values.append(f"%{params.query}%")
+                escaped = (
+                    params.query.replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_")
+                )
+                conditions.append("content LIKE ? ESCAPE '\\'")
+                values.append(f"%{escaped}%")
 
             if params.project_id:
-                conditions.append("project_id = ?")
-                values.append(uuid_to_str(params.project_id))
+                if getattr(params, "include_global", False) and (
+                    params.scope is None or params.scope == Scope.GLOBAL
+                ):
+                    conditions.append(
+                        "(project_id = ? OR (scope = ? AND project_id IS NULL))"
+                    )
+                    values.append(uuid_to_str(params.project_id))
+                    values.append(Scope.GLOBAL.value)
+                else:
+                    conditions.append("project_id = ?")
+                    values.append(uuid_to_str(params.project_id))
 
             if params.session_id:
                 conditions.append("session_id = ?")
@@ -251,6 +265,9 @@ class SQLiteMemoryRepository(MemoryRepository):
             if params.status:
                 conditions.append("status = ?")
                 values.append(params.status.value)
+            elif not getattr(params, "include_historical", False):
+                conditions.append("status = ?")
+                values.append(MemoryStatus.ACTIVE.value)
             else:
                 conditions.append("status != ?")
                 values.append(MemoryStatus.DELETED.value)
@@ -414,4 +431,4 @@ class SQLiteMemoryRepository(MemoryRepository):
                 counts[row[0]] = row[1]
             return Result.ok(counts)
         except sqlite3.Error as e:
-            return Result.err(f"Database error: {e}")
+            return Result.err(f"Database error: {e}")

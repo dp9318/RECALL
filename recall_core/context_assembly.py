@@ -156,8 +156,20 @@ class ContextAssemblyService:
         context.conflict_resolutions = resolutions
 
         superseded_ids = set()
+        blocked_ids = set()
         # Add resolved memories to the context
         for resolution in resolutions:
+            for decision in resolution.decisions:
+                if decision.action == "instruction_blocked":
+                    blocked_ids.add(decision.candidate_id)
+            if resolution.metadata.get("rule") in {
+                "all_candidates_violate_instructions",
+                "llm_instruction_override_blocked",
+            }:
+                for candidate in resolution.unresolved_candidates:
+                    blocked_ids.add(
+                        candidate.memory.id if candidate.memory is not None else candidate.id
+                    )
             for candidate in resolution.preferred_candidates:
                 if candidate.memory and candidate.memory not in context.resolved_memories:
                     context.resolved_memories.append(candidate.memory)
@@ -167,9 +179,10 @@ class ContextAssemblyService:
                     if candidate.memory not in context.historical_memories:
                         context.historical_memories.append(candidate.memory)
 
-        if superseded_ids:
+        excluded_ids = superseded_ids | blocked_ids
+        if excluded_ids:
             context.active_memories = [
-                mem for mem in context.active_memories if mem.id not in superseded_ids
+                mem for mem in context.active_memories if mem.id not in excluded_ids
             ]
 
         return context

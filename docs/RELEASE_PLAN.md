@@ -15,12 +15,18 @@ This document pins the target release versions and outlines the verification che
 
 | Subsystem / Layer | Historical Baseline | Previous Milestone | Target Release Version | SemVer Increment Type | Status / Representation |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Application Release** | `1.0.1` | `2.1.0` | **`3.1.0`** | **Major** | RECALL Community Edition — accountless, auth-free, Phase 09 |
-| **HTTP API (FastAPI REST)** | `1.0.0` | `1.0.0` | **`1.2.0`** | **Minor** | Auth middleware removed; accountless Community edition |
-| **Frontend Web Dashboard** | `1.0.1` | `2.1.0` | **`3.1.0`** | **Major (Aligned)** | React 19 + Tailwind CSS v4 dashboard client (`frontend/package.json`) |
-| **Python Core Engine** | `0.1.0` | `2.1.0` | **`3.1.0`** | **Aligned** | Canonical Python distribution (`pyproject.toml` `recall-core`) |
-| **MCP Server Adapter** | Unversioned | `1.0.0` | **`1.0.0`** | **Initial** | FastMCP stdio interface (`recall_mcp.server`) |
+| **Application Release** | `3.1.4` | `3.1.4` | **`3.1.5`** | **Patch** | Memory integrity & retrieval reliability remediation (Community Edition) |
+| **HTTP API (FastAPI REST)** | `1.0.0` | `1.2.0` | **`1.2.0`** | **Unchanged** | Auth-free Community edition + `status=all` Explorer historical alignment |
+| **Frontend Web Dashboard** | `3.1.4` | `3.1.4` | **`3.1.5`** | **Patch (Aligned)** | High-contrast single-theme React 19 + Tailwind CSS v4 client (`frontend/package.json`) |
+| **Python Core Engine** | `3.1.4` | `3.1.4` | **`3.1.5`** | **Patch (Aligned)** | Canonical Python distribution (`pyproject.toml` `recall-core`) |
+| **MCP Server Adapter** | Unversioned | `1.0.0` | **`1.0.0`** | **Unchanged** | Locked 6-tool FastMCP stdio interface (`recall_mcp.server`) |
 | **Database Schema** | `2` | `2` | **`2`** | **Unchanged** | Canonical SQLite schema version (`schema_version` migration level) |
+
+> **v3.1.5 Release Notes (Memory Integrity & Retrieval Reliability Remediation):**
+> - **Instruction Compliance (`intelligence/conflict.py`, `recall_core/context_assembly.py`, `recall_core/memory_manager.py`):** Evaluates custom instructions regardless of active memory count (fixing single-memory & agreeing-pair bypasses), adds clause-aware negation/alternative parsing (`;`, contrast conjunctions, `instead of`/`rather than`) so compliant alternatives in multi-clause instructions are preserved, propagates `UNRESOLVED`/`ABSTAINED` conflicts (including Ollama adapter abstentions), and excludes `instruction_blocked` candidates from `active_memories`.
+> - **Retrieval Precision & Abstention (`intelligence/retrieval.py`):** Adds stopword filtering, CamelCase/snake_case identifier tokenization, calibrated semantic/keyword relevance eligibility (`MIN_SEMANTIC_SIMILARITY = 0.22`) before applying structural bonuses, and sets `RetrievalResult.abstained = True` on empty unrelated queries.
+> - **Lossless Salient Compaction (`recall_core/memory_manager.py`, `database/repositories/semantic_index_repo.py`):** Replaces naive `content[:500]` slicing with filler-deduplicated salient sentence/constraint/identifier preservation and multi-section ChromaDB chunking (`::chunk::` keyed by `canonical_id`) so entries >256 MiniLM tokens remain searchable post-compaction.
+> - **Filter Parity (`database/repositories/memory_repo.py`, `intelligence/retrieval.py`, `api/routes/memories.py`):** Enforces `include_historical=False` -> active-only rows (`status = 'active'`), `include_global` alignment across structured and semantic paths, SQL `LIKE` wildcard escaping, and explicit `status="all"` history visibility in the Explorer REST endpoint.
 
 ---
 
@@ -124,21 +130,19 @@ A patch bump to `2.1.1` captures UI fixes, canonical logo branding unification, 
 
 ## 5. Metadata Alignment Summary
 
-1. **Application & Frontend Alignment (`2.1.1`)**:
-   - `README.md` reports `v2.1.1`.
-   - `frontend/src/components/layout/Sidebar.tsx` reports `v2.1.1`.
-   - `frontend/package.json` specifies `"version": "2.1.1"`.
-   - `frontend/package-lock.json` synchronized at `"version": "2.1.1"`.
-   - Root `pyproject.toml` declares `version = "2.1.1"`.
-   - `docs/PACKAGING_AND_DISTRIBUTION.md` records `2.1.1`.
-2. **HTTP API Version Alignment (`1.1.0`)**:
-   - `api/__init__.py` declares `__version__ = "1.1.0"` and `API_VERSION = "1.1.0"`.
-   - `api/app.py` specifies `version="1.1.0"` in `FastAPI(...)`.
-   - `api/routes/health.py` reports `"api_version": "1.1.0"`.
-   - `frontend/src/api/mockClient.ts` aligns mock health with `api_version: '1.1.0'`.
-   - `tests/test_integration_phase_c.py` verifies `api_version == "1.1.0"`.
+1. **Application & Frontend Alignment (`3.1.5`)**:
+   - `README.md` reports `v3.1.5`.
+   - `frontend/src/components/layout/Sidebar.tsx` reports `v3.1.5`.
+   - `frontend/package.json` specifies `"version": "3.1.5"`.
+   - `frontend/package-lock.json` synchronized at `"version": "3.1.5"`.
+   - Root `pyproject.toml` declares `version = "3.1.5"`.
+   - `docs/PACKAGING_AND_DISTRIBUTION.md` records `3.1.5`.
+2. **HTTP API Version Alignment (`1.2.0`)**:
+   - `api/__init__.py` declares `__version__ = "1.2.0"` and `API_VERSION = "1.2.0"`.
+   - `api/app.py` specifies `version="1.2.0"` in `FastAPI(...)`.
+   - `api/routes/health.py` reports `"api_version": "1.2.0"`.
 3. **MCP Server Alignment (`1.0.0`)**:
-   - `recall_mcp/server.py` implements the FastMCP stdio interface exposing all 8 canonical `/recall` tools.
+   - `recall_mcp/server.py` implements the FastMCP stdio interface exposing the locked 6-tool `/recall` contract.
 4. **Canonical Database Schema (`2`)**:
    - SQLite migration level remains at `schema_version = 2`.
 
@@ -146,15 +150,19 @@ A patch bump to `2.1.1` captures UI fixes, canonical logo branding unification, 
 
 ## 6. Pre-Release Verification Checklist
 
-Before tagging or cutting the `2.1.1` / `1.1.0` release, the following automated and manual gates must pass:
+Before tagging or cutting the `3.1.5` / `1.2.0` release, the following automated and manual gates must pass:
 
 - [x] **Consolidated Pytest Suite**:
   ```bash
   pytest -q
   ```
-  *Ensure all 377 unit, contract, repository, and integration tests pass with zero regressions.*
-- [x] **Integration Test Health Check Assertion**:
-  `tests/test_integration_phase_c.py` line 90 asserts `api_version == "1.1.0"`.
+  *Ensure all 460+ unit, contract, repository, quality-remediation, and integration tests pass with zero regressions.*
+- [x] **Packaged Acceptance Suite**:
+  ```bash
+  python scripts/build_dist_bundle.py
+  python scripts/acceptance_test_bundle.py
+  ```
+  *Ensure all 17 packaged-runtime acceptance checks pass against an isolated temporary DB.*
 - [x] **Frontend Production Build & Typecheck**:
   ```bash
   cd frontend
@@ -162,10 +170,10 @@ Before tagging or cutting the `2.1.1` / `1.1.0` release, the following automated
   ```
   *Ensure TypeScript compiles cleanly (`tsc`) and Vite generates the production bundle without errors.*
 - [x] **OpenAPI Metadata Verification**:
-  FastAPI application reports `version="1.1.0"` and OpenAPI schema documents all routes.
+  FastAPI application reports `version="1.2.0"` and OpenAPI schema documents all routes.
 - [x] **Health Endpoint Contract Verification**:
-  `GET /health` and `GET /healthz` return `api_version: "1.1.0"`.
+  `GET /health` and `GET /healthz` return `api_version: "1.2.0"`.
 - [x] **MCP Server Diagnostic & Stdout Protocol Isolation**:
-  Confirm that warmup output never reaches `sys.stdout` and that FastMCP registers all tools.
-- [x] **Database Integrity Verification**:
-  Verified canonical SQLite database row counts (49 memories, 2 projects, 3 instructions) and schema version 2 intact.
+  Confirm that warmup output never reaches `sys.stdout` and that FastMCP registers the locked 6 tools cleanly.
+- [x] **Database Compatibility & Consistency Verification**:
+  Verify SQLite `schema_version = 2` backward compatibility and `scripts/verify_and_repair_chroma.py` consistency across single and chunked records.

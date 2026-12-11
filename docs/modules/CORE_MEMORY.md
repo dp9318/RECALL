@@ -70,9 +70,9 @@ Local 1B–3B model arbitration for residual ambiguity
 Unresolved / abstain
 ```
 
-- **Deterministic First**: Precedence rules are evaluated deterministically before any model invocation.
-- **Model Invariant**: Local LLM is strictly advisory. Neither local nor cloud models can directly mutate canonical storage or override user instructions.
-- **Non-Hallucination**: When ambiguity remains unresolvable, the system returns `unresolved` rather than fabricating certainty.
+- **Deterministic First**: Precedence rules and clause-aware custom instruction compliance (`_violates_instructions`) are evaluated deterministically before any model invocation, including single-memory and agreeing-memory candidate sets during `assemble_context()`.
+- **Model Invariant**: Local LLM is strictly advisory. Neither local nor cloud models can directly mutate canonical storage or override user instructions. When all candidates violate active custom instructions, model arbitration is bypassed and blocked candidates are excluded from active context.
+- **Non-Hallucination & Lossless Compaction**: When ambiguity remains unresolvable, `UNRESOLVED`/`ABSTAINED` states remain attached to assembled context rather than fabricating certainty. `compact()` preserves salient constraints, rationale, technical identifiers beyond 500 chars, and canonical `memory_lineage` references while deduplicating repetitive filler.
 
 ---
 

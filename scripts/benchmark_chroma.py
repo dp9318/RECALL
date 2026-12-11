@@ -161,13 +161,19 @@ def main() -> None:
         log_timestamp(f"Step 3: Hydrating {len(ids)} matches from SQLite canonical storage...")
         t_hydrate_start = time.perf_counter()
         matches = []
-        for rank, (mem_id, distance) in enumerate(zip(ids, distances), start=1):
+        seen_canonical_ids: set[str] = set()
+        for raw_mem_id, distance in zip(ids, distances):
+            canonical_id = str(raw_mem_id).split("::chunk::", 1)[0]
+            if canonical_id in seen_canonical_ids:
+                continue
+            seen_canonical_ids.add(canonical_id)
+            rank = len(matches) + 1
             similarity_score = 1.0 - float(distance)
             row = sqlite_conn.execute(
                 "SELECT content, memory_type, scope, created_at FROM memories WHERE memory_id = ?",
-                (mem_id,),
+                (canonical_id,),
             ).fetchone()
-            matches.append((rank, mem_id, similarity_score, distance, row))
+            matches.append((rank, canonical_id, similarity_score, distance, row))
         t_hydrate_end = time.perf_counter()
         print(f"    -> SQLite hydration completed in: {t_hydrate_end - t_hydrate_start:.3f}s")
 

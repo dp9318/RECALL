@@ -4,7 +4,7 @@
 
 # RECALL — Persistent Memory Engine for AI Coding Agents
 
-[![Application Version](https://img.shields.io/badge/version-3.1.4-blue.svg)](docs/RELEASE_PLAN.md)
+[![Application Version](https://img.shields.io/badge/version-3.1.5-blue.svg)](docs/RELEASE_PLAN.md)
 [![HTTP API Version](https://img.shields.io/badge/api-1.2.0-green.svg)](docs/modules/API.md)
 [![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -80,7 +80,7 @@ Unresolved / abstain
 
 ## 🖥️ Web Dashboard Preview
 
-RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. In `v3.1.4`, the dashboard uses a lightweight, minimal, high-contrast single-theme design (with zero glassmorphism, legacy dark-theme loaders, or heavy polling) so developers can explore memories, manage custom instructions, audit conflict resolutions, and inspect system health while preserving CPU/RAM for local LLM processing.
+RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. In `v3.1.5`, the dashboard uses a lightweight, minimal, high-contrast single-theme design (with zero glassmorphism, legacy dark-theme loaders, or heavy polling) backed by hardened custom instruction enforcement, calibrated no-match retrieval abstention, salient lossless compaction, and unified project/global/historical filtering so developers can explore memories, manage custom instructions, audit conflict resolutions, and inspect system health while preserving CPU/RAM for local LLM processing.
 
 <p align="center">
   <img src="readme_src/ui.png" alt="RECALL Web Dashboard Preview" width="100%" />
@@ -106,7 +106,7 @@ RECALL includes a developer cockpit built with React 19 and Tailwind CSS v4. In 
 The easiest way to run RECALL on Windows without cloning Git or managing development dependencies is via the pre-packaged distribution bundle.
 
 ### Step 1: Download & Extract the Bundle
-1. Obtain the distribution archive: `recall-3.1.4-windows.zip`.
+1. Obtain the distribution archive: `recall-3.1.5-windows.zip`.
 2. Extract the ZIP to your chosen folder (e.g. `C:\Users\<username>\RECALL` or `D:\tools\RECALL`).
    *Standard user permissions are sufficient; do not run as Administrator. Avoid folder paths with non-ASCII symbols.*
 
@@ -396,7 +396,7 @@ python -m venv .venv
 # 3. Install in editable mode with all extras
 pip install -e ".[mcp,semantic,test]"
 
-# 4. Run full test suite (451+ tests)
+# 4. Run full test suite (460+ tests)
 pytest -q
 
 # 5. Build frontend production assets
@@ -413,7 +413,7 @@ python scripts/build_dist_bundle.py
 
 ## 📄 Version & License
 
-- **Application Release:** `v3.1.4` (ChromaDB lifecycle/restart recovery, SPA reload routing fix, capture concurrency hardening, legacy UI removal + anti-cache HTML serving, and minimal high-contrast UI)
+- **Application Release:** `v3.1.5` (Custom instruction enforcement regardless of memory count, multi-clause negation handling, calibrated semantic/keyword no-match abstention, salient lossless compaction + section-chunked vector indexing, aligned SQL/semantic historical & global filtering, and unresolved conflict propagation; includes all v3.1.4 stability & high-contrast UI improvements)
 - **HTTP REST API:** `v1.2.0`
 - **Database Schema Version:** `2`
 - **License:** MIT License (see [LICENSE](LICENSE))

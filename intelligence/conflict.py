@@ -212,13 +212,19 @@ class DefaultConflictDetector(ConflictDetector):
             ),
             None,
         )
-        return bool(
+        if (
             left_decision
             and right_decision
             and left_decision[0] == right_decision[0]
             and left_decision[1] != right_decision[1]
             and len(shared) >= 2
-        )
+        ):
+            # Complementary refinement (e.g. "Use WAL mode for SQLite storage" vs
+            # "Use SQLite for persistence") shares one decision's target in the other.
+            if right_decision[1] in left_tokens or left_decision[1] in right_tokens:
+                return False
+            return True
+        return False
 
 
 class DefaultConflictResolver(ConflictResolver):
@@ -242,7 +248,10 @@ class DefaultConflictResolver(ConflictResolver):
             )
 
         result = self.apply_deterministic_rules(request.candidates, request.custom_instructions)
-        if result.status in {ConflictResolutionStatus.RESOLVED, ConflictResolutionStatus.PARTIALLY_RESOLVED}:
+        if result.status in {
+            ConflictResolutionStatus.RESOLVED,
+            ConflictResolutionStatus.PARTIALLY_RESOLVED,
+        } or result.metadata.get("rule") == "all_candidates_violate_instructions":
             return Result.ok(result)
 
         if self._llm_adapter is not None:
@@ -257,18 +266,45 @@ class DefaultConflictResolver(ConflictResolver):
                 return Result.ok(result)
             llm_result = self.invoke_llm_arbitration(request.candidates, llm_context)
             if llm_result.success:
+                active_instructions = [
+                    inst for inst in (request.custom_instructions or []) if inst.is_active()
+                ]
+                project_instructions = [i for i in active_instructions if i.scope == Scope.PROJECT]
+                global_instructions = [i for i in active_instructions if i.scope == Scope.GLOBAL]
                 if (
                     llm_result.value is not None
                     and llm_result.value.preferred_candidates
-                    and self._violates_instructions(
+                    and self._violates_effective_instructions(
                         llm_result.value.preferred_candidates[0].memory,
-                        request.custom_instructions,
+                        project_instructions,
+                        global_instructions,
                     )
                 ):
+                    blocked_cands = [
+                        c
+                        for c in request.candidates
+                        if c.memory is not None
+                        and self._violates_effective_instructions(
+                            c.memory, project_instructions, global_instructions
+                        )
+                    ] or list(llm_result.value.preferred_candidates)
+                    blocked_ids = {c.id for c in blocked_cands}
                     return Result.ok(
                         ConflictResolutionResult(
                             status=ConflictResolutionStatus.ABSTAINED,
-                            unresolved_candidates=request.candidates,
+                            decisions=[
+                                ResolutionDecision(
+                                    candidate_id=c.id,
+                                    action="instruction_blocked",
+                                    reason="LLM selection blocked because it conflicts with active custom instruction.",
+                                    confidence=1.0,
+                                    model_used=True,
+                                )
+                                for c in blocked_cands
+                            ],
+                            unresolved_candidates=[
+                                c for c in request.candidates if c.id in blocked_ids or c in blocked_cands
+                            ],
                             resolution_reason=(
                                 "Model arbitration selected a candidate that conflicts with an "
                                 "active custom instruction; blocked by authority policy."
@@ -277,6 +313,26 @@ class DefaultConflictResolver(ConflictResolver):
                             metadata={"rule": "llm_instruction_override_blocked"},
                         )
                     )
+                if llm_result.value is not None and result.unresolved_candidates:
+                    existing_unresolved = {
+                        cand.id for cand in llm_result.value.unresolved_candidates
+                    }
+                    for cand in result.unresolved_candidates:
+                        if cand.id not in existing_unresolved:
+                            llm_result.value.unresolved_candidates.append(cand)
+                            existing_unresolved.add(cand.id)
+                if llm_result.value is not None and result.decisions:
+                    blocked_decisions = [
+                        d for d in result.decisions if d.action == "instruction_blocked"
+                    ]
+                    if blocked_decisions:
+                        existing_dec_ids = {
+                            (d.candidate_id, d.action)
+                            for d in llm_result.value.decisions
+                        }
+                        for dec in blocked_decisions:
+                            if (dec.candidate_id, dec.action) not in existing_dec_ids:
+                                llm_result.value.decisions.append(dec)
                 return llm_result
 
         return Result.ok(result)
@@ -302,10 +358,8 @@ class DefaultConflictResolver(ConflictResolver):
         violating_candidates = [
             candidate
             for candidate in valid_candidates
-            if self._violates_instructions(candidate.memory, project_instructions)
-            or (
-                not self._matches_instruction(candidate.memory, project_instructions)
-                and self._violates_instructions(candidate.memory, global_instructions)
+            if self._violates_effective_instructions(
+                candidate.memory, project_instructions, global_instructions
             )
         ]
         violating_ids = {c.memory.id for c in violating_candidates if c.memory is not None}
@@ -317,6 +371,15 @@ class DefaultConflictResolver(ConflictResolver):
         if active_instructions and not non_violating:
             return ConflictResolutionResult(
                 status=ConflictResolutionStatus.UNRESOLVED,
+                decisions=[
+                    ResolutionDecision(
+                        candidate_id=c.id,
+                        action="instruction_blocked",
+                        reason="Conflicts with active custom instructions.",
+                        confidence=1.0,
+                    )
+                    for c in valid_candidates
+                ],
                 unresolved_candidates=valid_candidates,
                 resolution_reason="All candidate memories conflict with active custom instructions.",
                 metadata={"rule": "all_candidates_violate_instructions"},
@@ -386,6 +449,14 @@ class DefaultConflictResolver(ConflictResolver):
                 continue
             if candidate.memory.id in violating_ids:
                 unresolved.append(candidate)
+                exposed_decisions.append(
+                    ResolutionDecision(
+                        candidate_id=candidate.id,
+                        action="instruction_blocked",
+                        reason="Blocked because candidate conflicts with an active custom instruction.",
+                        confidence=1.0,
+                    )
+                )
                 continue
             superseded.append(candidate)
             exposed_decisions.append(
@@ -439,15 +510,31 @@ class DefaultConflictResolver(ConflictResolver):
             metadata={"rule": "deterministic_precedence"},
         )
 
+    @staticmethod
+    def _abstain_result(
+        candidates: list[ConflictCandidate],
+        *,
+        resolution_reason: str,
+        model_used: bool,
+        metadata: dict[str, Any],
+    ) -> Result[ConflictResolutionResult]:
+        return Result.ok(
+            ConflictResolutionResult(
+                status=ConflictResolutionStatus.ABSTAINED,
+                unresolved_candidates=list(candidates),
+                resolution_reason=resolution_reason,
+                model_used=model_used,
+                metadata=metadata,
+            )
+        )
+
     def invoke_llm_arbitration(self, candidates: list[ConflictCandidate], context: str) -> Result[ConflictResolutionResult]:
         if self._llm_adapter is None:
-            return Result.ok(
-                ConflictResolutionResult(
-                    status=ConflictResolutionStatus.ABSTAINED,
-                    resolution_reason="No local model adapter is configured for arbitration.",
-                    model_used=False,
-                    metadata={"rule": "no_llm"},
-                )
+            return self._abstain_result(
+                candidates,
+                resolution_reason="No local model adapter is configured for arbitration.",
+                model_used=False,
+                metadata={"rule": "no_llm"},
             )
 
         selected_adapter = self._llm_adapter
@@ -457,37 +544,31 @@ class DefaultConflictResolver(ConflictResolver):
                 raw_response = selected_adapter.arbitrate(context)
             except LocalContextWindowExceededError as overflow:
                 if self._cloud_adapter is None:
-                    return Result.ok(
-                        ConflictResolutionResult(
-                            status=ConflictResolutionStatus.ABSTAINED,
-                            resolution_reason=(
-                                f"{overflow} Cloud fallback is not configured."
-                            ),
-                            model_used=True,
-                            metadata={"rule": "local_context_overflow"},
-                        )
+                    return self._abstain_result(
+                        candidates,
+                        resolution_reason=f"{overflow} Cloud fallback is not configured.",
+                        model_used=True,
+                        metadata={"rule": "local_context_overflow"},
                     )
                 selected_adapter = self._cloud_adapter
                 fallback_used = True
                 try:
                     raw_response = selected_adapter.arbitrate(context)
                 except Exception as cloud_error:
-                    return Result.ok(
-                        ConflictResolutionResult(
-                            status=ConflictResolutionStatus.ABSTAINED,
-                            resolution_reason=(
-                                "Local model context window was exceeded and cloud "
-                                f"fallback failed: {cloud_error}"
+                    return self._abstain_result(
+                        candidates,
+                        resolution_reason=(
+                            "Local model context window was exceeded and cloud "
+                            f"fallback failed: {cloud_error}"
+                        ),
+                        model_used=True,
+                        metadata={
+                            "rule": "cloud_fallback_failed",
+                            "provider": getattr(
+                                selected_adapter, "provider", "cloud"
                             ),
-                            model_used=True,
-                            metadata={
-                                "rule": "cloud_fallback_failed",
-                                "provider": getattr(
-                                    selected_adapter, "provider", "cloud"
-                                ),
-                                "model": getattr(selected_adapter, "model", None),
-                            },
-                        )
+                            "model": getattr(selected_adapter, "model", None),
+                        },
                     )
             provider = getattr(
                 selected_adapter, "provider", "cloud" if fallback_used else "local"
@@ -500,37 +581,31 @@ class DefaultConflictResolver(ConflictResolver):
             }
             if hasattr(raw_response, "success"):
                 if not raw_response.success:
-                    return Result.ok(
-                        ConflictResolutionResult(
-                            status=ConflictResolutionStatus.ABSTAINED,
-                            resolution_reason=raw_response.error or "LLM arbitration failed.",
-                            model_used=True,
-                            metadata={"rule": "llm_failed", **model_metadata},
-                        )
+                    return self._abstain_result(
+                        candidates,
+                        resolution_reason=raw_response.error or "LLM arbitration failed.",
+                        model_used=True,
+                        metadata={"rule": "llm_failed", **model_metadata},
                     )
                 payload = raw_response.value
             else:
                 payload = raw_response
 
             if not isinstance(payload, dict):
-                return Result.ok(
-                    ConflictResolutionResult(
-                        status=ConflictResolutionStatus.ABSTAINED,
-                        resolution_reason="LLM output was not a supported structured payload.",
-                        model_used=True,
-                        metadata={"rule": "invalid_response", **model_metadata},
-                    )
+                return self._abstain_result(
+                    candidates,
+                    resolution_reason="LLM output was not a supported structured payload.",
+                    model_used=True,
+                    metadata={"rule": "invalid_response", **model_metadata},
                 )
 
             outcome = payload.get("outcome") or payload.get("status")
             if outcome not in {member.value for member in ConflictResolutionStatus}:
-                return Result.ok(
-                    ConflictResolutionResult(
-                        status=ConflictResolutionStatus.ABSTAINED,
-                        resolution_reason="LLM outcome was not a valid RECALL status value.",
-                        model_used=True,
-                        metadata={"rule": "invalid_outcome", **model_metadata},
-                    )
+                return self._abstain_result(
+                    candidates,
+                    resolution_reason="LLM outcome was not a valid RECALL status value.",
+                    model_used=True,
+                    metadata={"rule": "invalid_outcome", **model_metadata},
                 )
 
             preferred_id = payload.get("preferred_candidate")
@@ -544,35 +619,37 @@ class DefaultConflictResolver(ConflictResolver):
                 if identifier is not None
             }
             if preferred_id is not None and str(preferred_id) not in candidate_ids:
-                return Result.ok(
-                    ConflictResolutionResult(
-                        status=ConflictResolutionStatus.ABSTAINED,
-                        resolution_reason=(
-                            "Model selected an identifier that was not in the "
-                            "conflict candidate set."
-                        ),
-                        model_used=True,
-                        metadata={"rule": "invalid_candidate", **model_metadata},
-                    )
+                return self._abstain_result(
+                    candidates,
+                    resolution_reason=(
+                        "Model selected an identifier that was not in the "
+                        "conflict candidate set."
+                    ),
+                    model_used=True,
+                    metadata={"rule": "invalid_candidate", **model_metadata},
                 )
             if outcome == ConflictResolutionStatus.RESOLVED.value and preferred_id is None:
-                return Result.ok(
-                    ConflictResolutionResult(
-                        status=ConflictResolutionStatus.ABSTAINED,
-                        resolution_reason=(
-                            "Model marked the conflict resolved without selecting "
-                            "a supplied candidate."
-                        ),
-                        model_used=True,
-                        metadata={
-                            "rule": "missing_preferred_candidate",
-                            **model_metadata,
-                        },
-                    )
+                return self._abstain_result(
+                    candidates,
+                    resolution_reason=(
+                        "Model marked the conflict resolved without selecting "
+                        "a supplied candidate."
+                    ),
+                    model_used=True,
+                    metadata={
+                        "rule": "missing_preferred_candidate",
+                        **model_metadata,
+                    },
                 )
 
+            resolved_status = ConflictResolutionStatus(outcome)
             result = ConflictResolutionResult(
-                status=ConflictResolutionStatus(outcome),
+                status=resolved_status,
+                unresolved_candidates=(
+                    list(candidates)
+                    if resolved_status in {ConflictResolutionStatus.UNRESOLVED, ConflictResolutionStatus.ABSTAINED}
+                    else []
+                ),
                 resolution_reason=str(payload.get("reason") or "Model arbitration completed."),
                 model_used=True,
                 metadata={"rule": "llm_arbitration", **model_metadata},
@@ -587,13 +664,11 @@ class DefaultConflictResolver(ConflictResolver):
                         break
             return Result.ok(result)
         except Exception as exc:
-            return Result.ok(
-                ConflictResolutionResult(
-                    status=ConflictResolutionStatus.ABSTAINED,
-                    resolution_reason=f"Local model arbitration failed: {exc}",
-                    model_used=True,
-                    metadata={"rule": "llm_exception", "provider": "local"},
-                )
+            return self._abstain_result(
+                candidates,
+                resolution_reason=f"Local model arbitration failed: {exc}",
+                model_used=True,
+                metadata={"rule": "llm_exception", "provider": "local"},
             )
 
     @staticmethod
@@ -620,19 +695,43 @@ class DefaultConflictResolver(ConflictResolver):
             memory.updated_at.timestamp(),
         )
 
-    @staticmethod
-    def _matches_instruction(memory: Optional[Memory], custom_instructions: list[CustomInstruction]) -> bool:
-        if memory is None:
-            return False
-        if not custom_instructions:
-            return False
-        memory_text = (memory.content or "").lower()
-        for instruction in custom_instructions:
-            if instruction.is_active() and instruction.content:
-                instruction_text = instruction.content.lower()
-                if instruction_text in memory_text or memory_text in instruction_text:
-                    return True
-        return False
+    _NEGATIONS = frozenset({
+        "not", "never", "avoid", "without", "cannot", "no",
+        "forbid", "prohibit", "ban", "disallow", "exclude",
+    })
+    _PROHIBITIVE_VERBS = frozenset({
+        "avoid", "forbid", "prohibit", "ban", "disallow", "exclude",
+    })
+    _DECISION_VERBS = frozenset({
+        "use", "choose", "select", "prefer", "adopt", "enable", "keep",
+    })
+    _TARGET_MODIFIERS = frozenset({
+        "a", "an", "the", "any", "all", "new", "old", "using", "having",
+        "choosing", "selecting", "global", "local", "project", "default",
+        "canonical", "primary", "durable", "proper", "standard", "mutable",
+    })
+    _EXCLUSIVE_SLOTS = frozenset({
+        "storage", "database", "persistence", "cache", "broker", "queue",
+        "runtime", "engine", "provider", "backend", "index",
+    })
+    _PEER_GROUPS = (
+        frozenset({"sqlite", "postgres", "postgresql", "duckdb", "mysql", "mongodb", "redis"}),
+        frozenset({"chromadb", "pgvector", "faiss", "qdrant", "pinecone"}),
+        frozenset({"kafka", "rabbitmq", "redis"}),
+        frozenset({"onnx", "onnxruntime", "pytorch", "sentence_transformers"}),
+        frozenset({"react", "vue", "angular", "svelte", "pyside6", "qt"}),
+    )
+    _STOP_WORDS = frozenset({
+        "a", "an", "and", "as", "for", "in", "is", "of", "on", "the", "to", "with",
+        "always", "only", "exclusively", "sole", "do", "does", "did", "should",
+        "would", "could", "must", "will",
+    }) | _DECISION_VERBS
+
+    _TERM_ALIASES = (
+        (re.compile(r"\bpostgres\b"), "postgresql"),
+        (re.compile(r"\bmongo\b"), "mongodb"),
+        (re.compile(r"\bk8s\b"), "kubernetes"),
+    )
 
     @staticmethod
     def _normalize_text(text: str) -> str:
@@ -652,56 +751,208 @@ class DefaultConflictResolver(ConflictResolver):
         }
         for short, expanded in contractions.items():
             lowered = lowered.replace(short, expanded)
-        return re.sub(r"[^a-z0-9]+", " ", lowered).strip()
+        normalized = re.sub(r"[^a-z0-9]+", " ", lowered).strip()
+        for pattern, replacement in DefaultConflictResolver._TERM_ALIASES:
+            normalized = pattern.sub(replacement, normalized)
+        return normalized
+
+    @classmethod
+    def _extract_clauses(cls, text: str) -> list[dict[str, Any]]:
+        if not text:
+            return []
+        initial_parts = re.split(
+            r"(?<![a-zA-Z0-9])\.(?=\s|$)|\.(?=\s+[A-Z0-9]|\s*$)|[;\n]+|\b(?:but|however|whereas|while|although)\b",
+            text,
+            flags=re.IGNORECASE,
+        )
+        expanded_parts: list[str] = []
+        for segment in initial_parts:
+            seg = segment.strip()
+            if not seg:
+                continue
+            seg_norm_head = cls._normalize_text(
+                re.split(r"\b(?:instead of|rather than)\b", seg, maxsplit=1, flags=re.IGNORECASE)[0]
+            )
+            seg_has_neg = bool(set(seg_norm_head.split()) & cls._NEGATIONS)
+            if not seg_has_neg and re.search(r"\b(?:instead of|rather than)\b", seg, re.IGNORECASE):
+                pos_part, alt_part = re.split(
+                    r"\b(?:instead of|rather than)\b", seg, maxsplit=1, flags=re.IGNORECASE
+                )
+                expanded_parts.append(pos_part.strip())
+                expanded_parts.append(f"avoid {alt_part.strip()}")
+            else:
+                expanded_parts.append(seg)
+
+        clauses: list[dict[str, Any]] = []
+        prepositions = {"for", "to", "in", "on", "with", "as", "because", "when", "if", "instead", "rather"}
+        for raw_part in expanded_parts:
+            norm = cls._normalize_text(raw_part)
+            if not norm:
+                continue
+            words = norm.split()
+            word_set = set(words)
+            is_negative = bool(word_set & cls._NEGATIONS)
+            topic_tokens = word_set - cls._STOP_WORDS - cls._NEGATIONS
+
+            decision: tuple[str, str] | None = None
+            target_tokens: set[str] = set()
+            action_verbs = cls._DECISION_VERBS | cls._PROHIBITIVE_VERBS
+            for idx, word in enumerate(words[:-1]):
+                if word in action_verbs:
+                    phrase_words: list[str] = []
+                    scan = idx + 1
+                    while scan < len(words) and words[scan] not in prepositions:
+                        if words[scan] not in cls._NEGATIONS and words[scan] not in action_verbs:
+                            phrase_words.append(words[scan])
+                        scan += 1
+                    core_words = [w for w in phrase_words if w not in cls._TARGET_MODIFIERS]
+                    selected = core_words[0] if core_words else (
+                        phrase_words[0] if phrase_words else None
+                    )
+                    if selected is not None:
+                        verb_group = "avoid" if word in cls._PROHIBITIVE_VERBS else word
+                        decision = (verb_group, selected)
+                        target_tokens = set(core_words or phrase_words)
+                        break
+
+            clauses.append(
+                {
+                    "normalized": norm,
+                    "words": words,
+                    "word_set": word_set,
+                    "topic_tokens": topic_tokens,
+                    "is_negative": is_negative,
+                    "decision": decision,
+                    "target_tokens": target_tokens,
+                }
+            )
+        return clauses
+
+    @classmethod
+    def _are_peer_targets(cls, target_a: str, target_b: str) -> bool:
+        return any(target_a in group and target_b in group for group in cls._PEER_GROUPS)
+
+    @classmethod
+    def _clause_violates(
+        cls,
+        mem_clause: dict[str, Any],
+        inst_clause: dict[str, Any],
+    ) -> bool:
+        shared = mem_clause["topic_tokens"] & inst_clause["topic_tokens"]
+        inst_neg = inst_clause["is_negative"]
+        mem_neg = mem_clause["is_negative"]
+        inst_decision = inst_clause["decision"]
+        mem_decision = mem_clause["decision"]
+
+        if inst_neg:
+            if inst_decision is not None:
+                forbidden_target = inst_decision[1]
+                inst_targets = inst_clause["target_tokens"] or {forbidden_target}
+                if not mem_neg and (
+                    forbidden_target in mem_clause["word_set"]
+                    or (
+                        mem_decision is not None
+                        and (
+                            mem_decision[1] == forbidden_target
+                            or (
+                                len(inst_targets) > 1
+                                and inst_targets.issubset(mem_clause["word_set"])
+                            )
+                        )
+                    )
+                ):
+                    return True
+                return False
+            return bool(shared and not mem_neg)
+
+        if not shared:
+            return False
+
+        if mem_neg:
+            if mem_decision is None or inst_decision is None:
+                return True
+            return mem_decision[1] == inst_decision[1]
+
+        if (
+            mem_decision is not None
+            and inst_decision is not None
+            and inst_decision[0] != "avoid"
+            and mem_decision[1] != inst_decision[1]
+        ):
+            inst_target = inst_decision[1]
+            mem_target = mem_decision[1]
+            if inst_target in mem_clause["word_set"] or mem_target in inst_clause["word_set"]:
+                return False
+            has_exclusivity = (
+                bool(shared & cls._EXCLUSIVE_SLOTS)
+                or bool(inst_clause["word_set"] & {"only", "exclusively", "sole"})
+                or cls._are_peer_targets(inst_target, mem_target)
+            )
+            if has_exclusivity:
+                return True
+        return False
+
+    @classmethod
+    def _violates_effective_instructions(
+        cls,
+        memory: Optional[Memory],
+        project_instructions: list[CustomInstruction],
+        global_instructions: list[CustomInstruction],
+    ) -> bool:
+        if cls._violates_instructions(memory, project_instructions):
+            return True
+        if not cls._matches_instruction(memory, project_instructions):
+            if cls._violates_instructions(memory, global_instructions):
+                return True
+        return False
+
+    @staticmethod
+    def _matches_instruction(memory: Optional[Memory], custom_instructions: list[CustomInstruction]) -> bool:
+        if memory is None or not custom_instructions:
+            return False
+        mem_raw = (memory.content or "").lower()
+        mem_clauses = DefaultConflictResolver._extract_clauses(memory.content or "")
+        for instruction in custom_instructions:
+            if not instruction.is_active() or not instruction.content:
+                continue
+            if DefaultConflictResolver._violates_instructions(memory, [instruction]):
+                continue
+            inst_raw = instruction.content.lower()
+            if inst_raw in mem_raw or mem_raw in inst_raw:
+                return True
+            inst_clauses = DefaultConflictResolver._extract_clauses(instruction.content)
+            for mc in mem_clauses:
+                for ic in inst_clauses:
+                    if not ic["is_negative"] and not mc["is_negative"]:
+                        if ic["normalized"] in mc["normalized"] or mc["normalized"] in ic["normalized"]:
+                            return True
+                        if (
+                            ic["decision"] is not None
+                            and mc["decision"] is not None
+                            and ic["decision"][1] == mc["decision"][1]
+                            and (ic["topic_tokens"] & mc["topic_tokens"])
+                        ):
+                            return True
+        return False
 
     @staticmethod
     def _violates_instructions(memory: Optional[Memory], custom_instructions: list[CustomInstruction]) -> bool:
         if memory is None or not custom_instructions:
             return False
-        negations = {"not", "never", "avoid", "without", "cannot", "no", "forbid", "prohibit"}
-        decision_verbs = {"use", "choose", "select", "prefer"}
-        stop_words = {
-            "a", "an", "and", "as", "for", "in", "is", "of", "on", "the", "to", "with",
-            "always", "do", "does", "did", "should", "would", "could", "must", "will",
-        } | decision_verbs
-
-        mem_text = DefaultConflictResolver._normalize_text(memory.content or "")
-        mem_words = mem_text.split()
-        mem_tokens = set(mem_words) - stop_words - negations
-        mem_neg = bool(set(mem_words) & negations)
-        mem_decision = next(
-            ((w, mem_words[i + 1]) for i, w in enumerate(mem_words[:-1]) if w in decision_verbs),
-            None,
-        )
+        mem_clauses = DefaultConflictResolver._extract_clauses(memory.content or "")
+        if not mem_clauses:
+            return False
 
         for instruction in custom_instructions:
             if not instruction.is_active() or not instruction.content:
                 continue
-            inst_text = DefaultConflictResolver._normalize_text(instruction.content)
-            inst_words = inst_text.split()
-            inst_tokens = set(inst_words) - stop_words - negations
-            inst_neg = bool(set(inst_words) & negations)
-            shared = mem_tokens & inst_tokens
-
-            # Opposite negation polarity on shared topic tokens
-            if shared and mem_neg != inst_neg:
-                return True
-
-            # Affirmative contradiction: same decision verb with different target object
-            inst_decision = next(
-                ((w, inst_words[i + 1]) for i, w in enumerate(inst_words[:-1]) if w in decision_verbs),
-                None,
-            )
-            if (
-                shared
-                and not mem_neg
-                and not inst_neg
-                and mem_decision
-                and inst_decision
-                and mem_decision[0] == inst_decision[0]
-                and mem_decision[1] != inst_decision[1]
-            ):
-                return True
+            inst_clauses = DefaultConflictResolver._extract_clauses(instruction.content)
+            if not inst_clauses:
+                continue
+            for mc in mem_clauses:
+                for ic in inst_clauses:
+                    if DefaultConflictResolver._clause_violates(mc, ic):
+                        return True
         return False
 
     @staticmethod
@@ -758,7 +1009,22 @@ class DefaultConflictResolutionService(ConflictResolutionService):
         detection = self._detector.detect(memories, query=" ".join((candidate.memory.content or "") for candidate in request.candidates if candidate.memory), project_id=getattr(request.project_context, "id", None))
         if not detection.success:
             return Result.err(detection.error or "Conflict detection failed.")
-        if not detection.value or not detection.value.conflicts_detected:
+
+        active_instructions = [
+            inst for inst in (request.custom_instructions or []) if inst.is_active()
+        ]
+        project_instructions = [i for i in active_instructions if i.scope == Scope.PROJECT]
+        global_instructions = [i for i in active_instructions if i.scope == Scope.GLOBAL]
+        has_instruction_violation = bool(active_instructions) and any(
+            candidate.memory is not None
+            and candidate.memory.is_active()
+            and DefaultConflictResolver._violates_effective_instructions(
+                candidate.memory, project_instructions, global_instructions
+            )
+            for candidate in request.candidates
+        )
+
+        if (not detection.value or not detection.value.conflicts_detected) and not has_instruction_violation:
             return Result.ok(
                 ConflictResolutionResult(
                     status=ConflictResolutionStatus.UNRESOLVED,
@@ -766,6 +1032,81 @@ class DefaultConflictResolutionService(ConflictResolutionService):
                     metadata={"rule": "no_conflict"},
                 )
             )
-        request.candidates = detection.value.candidates
+        if detection.value and detection.value.conflicts_detected:
+            detected_map = {
+                cand.memory.id: cand
+                for cand in detection.value.candidates
+                if cand.memory is not None
+            }
+            if has_instruction_violation:
+                for cand in request.candidates:
+                    if (
+                        cand.memory is not None
+                        and cand.memory.is_active()
+                        and cand.memory.id not in detected_map
+                        and DefaultConflictResolver._violates_effective_instructions(
+                            cand.memory, project_instructions, global_instructions
+                        )
+                    ):
+                        detected_map[cand.memory.id] = cand
+            request.candidates = list(detected_map.values())
+            return self._resolver.resolve(request)
 
-        return self._resolver.resolve(request)
+        # No pairwise memory conflicts existed; enforce custom instructions without
+        # falsely marking non-conflicting compliant companions as ambiguous.
+        active_candidates = [
+            cand
+            for cand in request.candidates
+            if cand.memory is not None and cand.memory.is_active()
+        ]
+        violating_candidates = [
+            cand
+            for cand in active_candidates
+            if DefaultConflictResolver._violates_effective_instructions(
+                cand.memory, project_instructions, global_instructions
+            )
+        ]
+        violating_ids = {cand.memory.id for cand in violating_candidates if cand.memory is not None}
+        compliant_candidates = [
+            cand
+            for cand in active_candidates
+            if cand.memory is not None and cand.memory.id not in violating_ids
+        ]
+        blocked_decisions = [
+            ResolutionDecision(
+                candidate_id=cand.id,
+                action="instruction_blocked",
+                reason="Blocked because candidate conflicts with an active custom instruction.",
+                confidence=1.0,
+            )
+            for cand in violating_candidates
+        ]
+        if not compliant_candidates:
+            return Result.ok(
+                ConflictResolutionResult(
+                    status=ConflictResolutionStatus.UNRESOLVED,
+                    decisions=blocked_decisions,
+                    unresolved_candidates=violating_candidates,
+                    resolution_reason="All candidate memories conflict with active custom instructions.",
+                    metadata={"rule": "all_candidates_violate_instructions"},
+                )
+            )
+        keep_decisions = [
+            ResolutionDecision(
+                candidate_id=cand.id,
+                action="keep",
+                reason="Compliant with active custom instructions and non-conflicting.",
+                confidence=0.9,
+            )
+            for cand in compliant_candidates
+        ]
+        return Result.ok(
+            ConflictResolutionResult(
+                status=ConflictResolutionStatus.RESOLVED,
+                decisions=keep_decisions + blocked_decisions,
+                preferred_candidates=compliant_candidates,
+                unresolved_candidates=violating_candidates,
+                resolution_reason="Blocked instruction-violating candidates while preserving compliant memories.",
+                metadata={"rule": "custom_instruction_precedence"},
+            )
+        )

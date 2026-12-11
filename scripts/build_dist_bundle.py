@@ -1,4 +1,4 @@
-"""Build script to create the clean RECALL 3.1.4 Windows distribution bundle and ZIP archive.
+"""Build script to create the clean RECALL 3.1.5 Windows distribution bundle and ZIP archive.
 
 Usage:
     python scripts/build_dist_bundle.py
@@ -15,7 +15,7 @@ from pathlib import Path
 def build_bundle() -> Path:
     repo_root = Path(__file__).resolve().parent.parent
     dist_dir = repo_root / "dist"
-    bundle_name = "recall-3.1.4-windows"
+    bundle_name = "recall-3.1.5-windows"
     bundle_dir = dist_dir / bundle_name
     zip_path = dist_dir / f"{bundle_name}.zip"
 
@@ -109,7 +109,7 @@ def build_bundle() -> Path:
             shutil.copy2(doc_src, docs_dest / doc)
 
     # 6. Dedicated Distribution README
-    bundle_readme = """# RECALL v3.1.4 — Windows Distribution Package
+    bundle_readme = """# RECALL v3.1.5 — Windows Distribution Package
 
 Persistent memory engine for AI coding agents.
 
@@ -151,7 +151,7 @@ RECALL supports two modes for running the dashboard and API:
 Double-click `start_api.bat` (or execute `.venv\\Scripts\\python.exe -m api.main`).
 - **Web Dashboard:** `http://localhost:8080/` (Pre-compiled production assets served directly from FastAPI — zero Node.js/npm required!)
 - **Interactive Swagger Documentation:** `http://localhost:8080/docs`
-- **Health Liveness Probe:** `http://localhost:8080/health` (or `http://localhost:8080/api/health`, reports `api_version: "1.1.0"`)
+- **Health Liveness Probe:** `http://localhost:8080/health` (or `http://localhost:8080/api/health`, reports `api_version: "1.2.0"`)
 - **Origin Portability:** Frontend uses same-origin relative API routing in production, supporting custom ports and reverse proxies seamlessly.
 
 #### Mode B: Frontend Development Mode (Optional / UI Development)
@@ -168,7 +168,7 @@ npm run dev
 - **Rebuild Assets:** Run `npm run build` in `frontend/` to update `frontend/dist/`.
 
 ### 2. Connect AI Coding Agents via MCP
-RECALL includes a built-in FastMCP stdio server exposing 9 canonical tools covering the 8 `/recall` operations.
+RECALL includes a built-in FastMCP stdio server exposing the 6 canonical MCP tools covering `/recall` workflows.
 During setup, `mcp_config.local.json` was automatically generated with your exact machine paths.
 
 **Option A (Auto-Generated - Recommended):**
@@ -260,7 +260,7 @@ No code or user memories are transmitted to external cloud services unless expli
 ---
 
 ## License & Version
-- Application Version: `3.1.4`
+- Application Version: `3.1.5`
 - HTTP API Version: `1.2.0`
 - License: MIT
 """
